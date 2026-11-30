@@ -27,6 +27,86 @@ def reader():
     return PortfolioReadService(PortfolioDAO(), FakeQuotes(), FakeAnalysis(), MarketData)
 
 
+def test_dividend_growth_compares_nonoverlapping_windows_and_includes_sold_assets(monkeypatch):
+    remote_calls = []
+    monkeypatch.setattr(
+        FakeQuotes, "get_ticker_market_snapshot",
+        lambda *args: remote_calls.append(args) or {}, raising=False,
+    )
+    AssetService.add_transaction("BBAS3", "2022-01-01", "BUY", 10, 20)
+    AssetService.add_transaction("BBAS3", "2023-01-01", "SELL", 10, 20)
+    for ticker, date, kind, value in [
+        ("BBAS3", "2022-06-30", "DIVIDEND", 999),  # Before both windows.
+        ("BBAS3", "2023-06-30", "DIVIDEND", 100),  # Previous window ends.
+        ("BBAS3", "2023-07-01", "JCP", 50),  # Current window starts.
+        ("BBAS3", "2024-06-10", "YIELD", 80),
+        ("BBAS3", "2024-06-30", "DIVIDEND", 20),  # Included future payment this month.
+        ("BBAS3", "2024-07-01", "DIVIDEND", 999),  # Excluded next month.
+        ("CXSE3", "2023-01-01", "DIVIDEND", 100),
+        ("CXSE3", "2024-01-01", "DIVIDEND", 50),
+        ("ITSA4", "2023-01-01", "DIVIDEND", 100),
+        ("WEGE3", "2024-01-01", "DIVIDEND", 100),
+    ]:
+        AssetService.add_dividend(ticker, date, kind, value)
+
+    result = reader().read_dividend_growth(today_date=datetime.date(2024, 6, 10))
+    rows = result.by_ticker.set_index("ticker")
+    assert result.current_total == 300
+    assert result.previous_total == 300
+    assert result.growth_pct == 0
+    assert result.by_ticker["ticker"].tolist() == ["ITSA4", "CXSE3", "WEGE3", "BBAS3"]
+    assert rows["participation_pct"].sum() == pytest.approx(100)
+    assert rows.loc["BBAS3", "growth_pct"] == 50
+    assert rows.loc["CXSE3", "growth_pct"] == -50
+    assert rows.loc["ITSA4", "growth_pct"] == -100
+    assert pd.isna(rows.loc["WEGE3", "growth_pct"])
+    assert remote_calls == []
+
+
+@pytest.mark.parametrize("period", ["empty", "previous", "current", "future"])
+def test_dividend_growth_handles_missing_receipts_and_comparison_base(period):
+    dates = {"previous": "2023-01-01", "current": "2024-01-01", "future": "2025-01-01"}
+    if period in dates:
+        AssetService.add_dividend("BBAS3", dates[period], "DIVIDEND", 100)
+    result = reader().read_dividend_growth(today_date=datetime.date(2024, 6, 10))
+    assert result.current_total == (100 if period == "current" else 0)
+    assert result.growth_pct == (-100 if period == "previous" else None)
+    assert result.by_ticker.empty == (period in ("empty", "future"))
+    if period == "previous":
+        assert result.by_ticker["participation_pct"].tolist() == [0]
+
+
+def test_dividend_growth_leap_day_uses_calendar_months():
+    AssetService.add_dividend("BBAS3", "2022-02-28", "DIVIDEND", 999)
+    AssetService.add_dividend("BBAS3", "2023-02-28", "DIVIDEND", 100)
+    AssetService.add_dividend("BBAS3", "2023-03-01", "DIVIDEND", 125)
+    result = reader().read_dividend_growth(today_date=datetime.date(2024, 2, 29))
+    assert result.previous_total == 100
+    assert result.current_total == 125
+    assert result.growth_pct == 25
+
+
+def test_dividend_growth_uses_whole_months_and_rolls_over_in_january():
+    for date, value in [
+        ("2024-01-01", 100),
+        ("2024-12-31", 100),
+        ("2025-01-01", 150),
+        ("2025-12-31", 150),
+        ("2026-01-01", 999),
+    ]:
+        AssetService.add_dividend("BBAS3", date, "DIVIDEND", value)
+
+    reads = reader()
+    for day in (1, 18, 31):
+        result = reads.read_dividend_growth(today_date=datetime.date(2025, 12, day))
+        assert result.current_total == 300
+        assert result.previous_total == 200
+        assert result.growth_pct == 50
+    january = reads.read_dividend_growth(today_date=datetime.date(2026, 1, 1))
+    assert january.current_total == 1149
+    assert january.previous_total == 250
+
+
 def test_annual_dividends_preserve_sold_assets_gaps_and_payment_cutoff():
     AssetService.add_transaction("BBAS3", "2022-04-01", "BUY", 10, 20)
     AssetService.add_dividend("BBAS3", "2022-05-01", "DIVIDEND", 80.25)

@@ -10,12 +10,12 @@ export default function(component) {
     const number = value => value === "" || value == null ? null : Number(value);
     const product = values => {
         const quantity = String(values.quantity ?? "");
-        let price = String(values.unit_price ?? "");
-        if (price.includes("e")) price = Number(price).toFixed(10);
-        if (!/^\d+$/.test(quantity) || !/^\d+(\.\d{0,10})?$/.test(price)) return null;
-        const [whole, fraction = ""] = price.split(".");
-        const scale = 10n ** BigInt(fraction.length);
-        const gross = BigInt(quantity) * BigInt(whole + fraction);
+        const price = number(values.unit_price);
+        if (!/^\d+$/.test(quantity) || price == null || !Number.isFinite(price) || price < 0) return null;
+        const [, whole, fraction = "", exponent = "0"] = String(price).match(/^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i);
+        const places = fraction.length - Number(exponent);
+        const scale = 10n ** BigInt(Math.max(places, 0));
+        const gross = BigInt(quantity) * BigInt(whole + fraction) * 10n ** BigInt(Math.max(-places, 0));
         return Number((gross * 100n + scale / 2n) / scale) / 100;
     };
     const response = data.response;
@@ -129,8 +129,8 @@ export default function(component) {
                         input.type = field === "date" ? "date" : field === "ticker" ? "text" : "number";
                         input.required = row.source === "transaction" || ["date", "ticker", "total_value"].includes(field);
                         if (input.type === "number") {
-                            input.min = field === "fees" ? "0" : field === "quantity" ? "1" : field === "unit_price" ? "0.0000000001" : "0.01";
-                            input.step = field === "quantity" ? "1" : field === "unit_price" ? "0.0000000001" : "any";
+                            input.min = ["fees", "unit_price"].includes(field) ? "0" : field === "quantity" ? "1" : "0.01";
+                            input.step = field === "quantity" ? "1" : "any";
                         }
                     }
                     input.value = values[property] ?? "";

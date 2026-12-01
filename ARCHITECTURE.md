@@ -501,6 +501,8 @@ Ausência de posição mantém o campo vazio; falha na consulta permite preenche
 fracionárias digitadas manualmente, valida valores positivos e finitos, calcula totais com
 arredondamento decimal de meio para cima em centavos e permite total explícito diferente do
 produto. Pré-visualizações no navegador não substituem a validação e o cálculo ao salvar.
+O editor preserva a precisão dos valores unitários, inclusive dízimas e notação científica;
+apenas os totais calculados são arredondados em centavos, sem impor passo decimal ao unitário.
 Quantidades fracionárias importadas e estimativas existentes são preservadas; nenhuma
 quantidade estimada é gravada automaticamente como informada. Não há nova migração para
 essa mudança de interface e validação.

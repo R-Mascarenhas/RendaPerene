@@ -136,6 +136,55 @@ def service_for(database_path):
     return AssetService(portfolio_repo=PortfolioDAO(DatabaseManager(database_path)))
 
 
+@pytest.mark.parametrize(
+    "quantity,unit_price,rate,total,doubled_total",
+    [
+        (300, 0.018974809, 17.5, 4.69, 9.38),
+        (10_000_000_000, 1e-12, None, 0.01, 0.02),
+    ],
+)
+def test_inline_receipt_preserves_unit_precision_when_editing_date_and_quantity(  # noqa: PLR0913
+    history_page,
+    quantity,
+    unit_price,
+    rate,
+    total,
+    doubled_total,
+):
+    page, database_path = history_page
+    service = service_for(database_path)
+    receipt = service.prepare_manual_dividend(
+        quantity=quantity,
+        unit_price=unit_price,
+        withholding_rate=rate,
+    )
+    snapshot = service.get_movement_for_edit("dividend", 1)
+    service.update_movement("dividend", 1, {**snapshot["values"], **receipt}, snapshot["revision"])
+    page.reload()
+    row = page.locator('tr[data-row-key="dividend:1"]')
+    row.get_by_role("button", name="Editar Data", exact=False).click()
+    expect(row.get_by_role("button", name="Salvar", exact=True)).to_be_enabled()
+    row.locator('input[data-field="date"]').fill("2026-01-05")
+    row.get_by_role("button", name="Salvar", exact=True).click()
+    expect(page.get_by_text("Movimentação atualizada com sucesso.", exact=True)).to_be_visible()
+    saved = service.get_dividend_payments("BBAS3")[0]
+    assert saved["date"] == "2026-01-05"
+    assert saved["unit_price"] == receipt["unit_price"]
+    assert saved["total_value"] == total
+
+    row.get_by_role("button", name="Editar Quantidade", exact=False).click()
+    expect(row.get_by_role("button", name="Salvar", exact=True)).to_be_enabled()
+    row.get_by_role("spinbutton", name="Quantidade", exact=False).fill(str(2 * quantity))
+    expect(row.get_by_role("spinbutton", name="Valor total", exact=False)).to_have_value(
+        str(doubled_total)
+    )
+    row.get_by_role("button", name="Salvar", exact=True).click()
+    expect(row.get_by_role("button", name="Editar Quantidade", exact=False)).to_be_visible()
+    saved = service.get_dividend_payments("BBAS3")[0]
+    assert saved["unit_price"] == receipt["unit_price"]
+    assert saved["total_value"] == doubled_total
+
+
 def test_inline_receipt_rejects_fractional_quantity_and_preserves_imported_fraction(history_page):
     page, database_path = history_page
     imported = page.locator('tr[data-row-key="dividend:2"]')

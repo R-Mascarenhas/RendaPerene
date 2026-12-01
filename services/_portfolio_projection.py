@@ -455,7 +455,7 @@ class PortfolioProjection:
         return grouped
 
     def get_portfolio_summary_metrics(
-        self, df_positions: pd.DataFrame
+        self, df_positions: pd.DataFrame, *, today_date=None, start_date=None
     ) -> tuple[pd.DataFrame, dict]:
         """
         Calculates all portfolio-wide KPI summary metrics, returning the updated
@@ -465,16 +465,40 @@ class PortfolioProjection:
             CURRENT_PRICE,
             CURRENT_VALUE,
             INVESTED_AMOUNT,
-            L12M_DIVIDENDS,
             PROFIT_LOSS,
             QUANTITY,
             TICKER,
-            TOTAL_DIVIDENDS,
-            YTD_DIVIDENDS,
         )
 
+        today_date = today_date or datetime.date.today()
+        receipts = self._ledger.dividends
+        receipts = receipts.loc[receipts["date"].le(today_date.isoformat())]
+        if start_date is not None:
+            receipts = receipts.loc[receipts["date"].ge(start_date)]
+        l12m_limit = (today_date - datetime.timedelta(days=365)).isoformat()
+        dividend_totals = {
+            "total_dividends": float(receipts["total_value"].sum()),
+            "l12m_dividends": float(
+                receipts.loc[receipts["date"].ge(l12m_limit), "total_value"].sum()
+            ),
+            "ytd_dividends": float(
+                receipts.loc[receipts["date"].ge(f"{today_date.year}-01-01"), "total_value"].sum()
+            ),
+        }
         if df_positions.empty:
-            return df_positions, {}
+            if receipts.empty:
+                return df_positions, {}
+            return df_positions, {
+                "total_equity": 0.0,
+                "cost_pending": False,
+                "market_complete": True,
+                "total_invested": 0.0,
+                **dividend_totals,
+                "overall_return": float("nan"),
+                "overall_yoc": float("nan"),
+                "overall_l12m_yoc": float("nan"),
+                "ratios_available": False,
+            }
 
         tickers = df_positions[TICKER].tolist()
         quote_map = self._market_data_api.get_batch_quotes(tickers)
@@ -501,10 +525,6 @@ class PortfolioProjection:
         market_complete = bool(df_positions[CURRENT_PRICE].notna().all())
         total_equity = df_positions[CURRENT_VALUE].sum(skipna=False)
 
-        total_dividends = df_positions[TOTAL_DIVIDENDS].sum()
-        l12m_dividends = df_positions[L12M_DIVIDENDS].sum()
-        ytd_dividends = df_positions[YTD_DIVIDENDS].sum()
-
         total_profit = total_equity - total_invested_init
         ratios_available = total_invested_init > 0
         overall_return = (
@@ -530,9 +550,7 @@ class PortfolioProjection:
             "cost_pending": cost_pending,
             "market_complete": market_complete,
             "total_invested": total_invested_init,
-            "total_dividends": total_dividends,
-            "l12m_dividends": l12m_dividends,
-            "ytd_dividends": ytd_dividends,
+            **dividend_totals,
             "overall_return": overall_return,
             "overall_yoc": overall_yoc,
             "overall_l12m_yoc": overall_l12m_yoc,

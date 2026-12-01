@@ -909,6 +909,14 @@ sem comprovar um crédito bancário. O ajuste de data altera somente `dividends.
 quantidade e valor. O cache contém o ledger bruto; datas e totais são classificados novamente
 em cada leitura, inclusive após a mudança de dia sem qualquer escrita no SQLite.
 
+No Resumo Patrimonial, os proventos totais, dos últimos 365 dias (L12M) e do ano
+são somados diretamente do ledger de recebimentos, incluindo ativos totalmente vendidos.
+As três somas respeitam a data de referência e o início opcional do período. O resumo
+preserva os recebimentos mesmo sem posições abertas; uma carteira sem recebimentos nem
+posições continua sem resumo. Esses valores não são somados novamente ao valor de mercado
+das posições. O YoC permanece baseado nos proventos atribuídos às cotas ainda em carteira
+e fica indisponível quando não há custo investido para servir de base.
+
 `DividendSyncWidget` aparece na área comum de `app.py`, acima da navegação, inclusive no Dashboard.
 A busca inicial é automática, executada em segundo plano por um executor compartilhado com
 dois workers, e apresenta os tickers com eventos pendentes fora do expander. Um fragmento

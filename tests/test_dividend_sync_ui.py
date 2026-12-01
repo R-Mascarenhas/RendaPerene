@@ -52,6 +52,46 @@ def button(app, label):
     return next(item for item in app.button if item.label == label)
 
 
+@pytest.mark.parametrize("net_mode, expected", [(False, 5.77), (True, 7.0)])
+def test_jcp_review_supports_gross_or_already_net(dividend_app, net_mode, expected):
+    app, calls = dividend_app
+    app.run()
+    next(item for item in app.selectbox if item.label == "Tipo do provento").select("JCP").run()
+    assert next(item for item in app.number_input if item.label == "IRRF (%)").value == 17.5
+    if net_mode:
+        next(item for item in app.radio if item.label == "Valor informado do JCP").set_value("Valor líquido").run()
+        assert not any(item.label == "IRRF (%)" for item in app.number_input)
+    app.date_input[0].set_value(datetime.date(2027, 6, 30)).run()
+    button(app, "Revisar parcelas").click().run()
+    assert not app.exception
+    draft = app.session_state["dividend_search_session"].draft
+    assert draft["rows"][0]["total_value"] == expected
+    button(app, "Confirmar e salvar pagamentos").click().run()
+    assert len(calls) == 1
+    assert calls[0][2][0].to_record()["total_value"] == expected
+
+
+@pytest.mark.parametrize("changed", ["rate", "mode", "unit", "kind"])
+def test_changing_review_inputs_requires_another_review(dividend_app, changed):
+    app, _ = dividend_app
+    app.run()
+    kind = next(item for item in app.selectbox if item.label == "Tipo do provento")
+    kind.select("JCP").run()
+    app.date_input[0].set_value(datetime.date(2027, 6, 30)).run()
+    button(app, "Revisar parcelas").click().run()
+    assert any(item.label == "Confirmar e salvar pagamentos" for item in app.button)
+    if changed == "rate":
+        next(item for item in app.number_input if item.label == "IRRF (%)").set_value(15.0).run()
+    elif changed == "mode":
+        app.radio[0].set_value("Valor líquido").run()
+    elif changed == "kind":
+        next(item for item in app.selectbox if item.label == "Tipo do provento").select("DIVIDEND").run()
+    else:
+        next(item for item in app.number_input if item.label == "Valor por ação da parcela (R$)").set_value(.08).run()
+    assert not app.exception
+    assert all(item.label != "Confirmar e salvar pagamentos" for item in app.button)
+
+
 def test_detect_and_review_do_not_save_until_user_confirms(dividend_app):
     app, calls = dividend_app
     app.run()

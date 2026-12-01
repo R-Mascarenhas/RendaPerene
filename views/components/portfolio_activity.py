@@ -14,6 +14,7 @@ from core.strings import TAB_ASSETS, TAB_IMPORT_LAUNCH
 from core.utils.formatter import Formatter
 from services.assets_service import AssetService
 from views.components.chart_theme import ChartThemeAdapter
+from views.components.movement_editor import MovementEditorWidget
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,8 @@ class PortfolioActivityWidget:
 
     def _render_history(self):
         st.subheader("Histórico de movimentações")
+        if st.session_state.pop("movement_edit_success", False):
+            st.success("Movimentação atualizada com sucesso.")
         prefix = "activity_history_"
         portfolio = (
             st.session_state.get("active_db", "portfolio.db"),
@@ -146,7 +149,15 @@ class PortfolioActivityWidget:
                 else "Nenhuma movimentação registrada nesta carteira."
             )
             return
-        self._render_table(result["activity"])
+        MovementEditorWidget().render(
+            result.get("movements", []), context=(*filters, result["page"])
+        )
+        st.caption(
+            "Clique no lápis para editar uma célula. Salve ou cancele a linha antes de mudar de página ou filtros. Quantidades estimadas não são gravadas como informadas."
+        )
+        st.caption(
+            "Compras incluem taxas; vendas descontam taxas. Em grupamentos, a quantidade indica o total final. Eventos societários não têm valor financeiro e transferências de custódia não representam entrada de dinheiro."
+        )
         st.caption(
             f"Página {result['page']} de {result['pages']} · {result['total']} movimentações · "
             "25 por página"
@@ -204,7 +215,7 @@ class PortfolioActivityWidget:
                 "Quantidade": st.column_config.TextColumn(
                     "Quantidade",
                     help=(
-                        "Proventos usam a quantidade informada pela B3. Sem ela, a quantidade "
+                        "Proventos usam a quantidade informada manualmente ou pela B3. Sem ela, a quantidade "
                         "estimada é Total ÷ Unitário, sem arredondamento prévio. O unitário "
                         "antigo usa a posição na data do pagamento, que pode diferir da "
                         "quantidade remunerada. Sem dados suficientes, mostramos —."

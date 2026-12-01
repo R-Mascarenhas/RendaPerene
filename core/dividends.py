@@ -1,9 +1,38 @@
 """Confirmed payment dates and remote event dates are deliberately different inputs."""
 
 import datetime
+import hashlib
 import math
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
+
+
+def calculate_withholding(total_value, rate, *, quantity=None) -> dict:
+    """Calculate one gross payment; only net fields belong in receipt persistence."""
+    gross = Decimal(str(positive_number(total_value)))
+    percentage = float(rate)
+    if not math.isfinite(percentage) or not 0 <= percentage < 100:
+        raise ValueError("Informe um IRRF entre 0% e menos de 100%.")
+    with localcontext() as context:
+        context.prec = max(28, gross.adjusted() + 10)
+        gross = gross.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        tax = (gross * Decimal(str(percentage)) / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        net = positive_number(gross - tax)
+    return {
+        "gross_total": float(gross),
+        "tax_total": float(tax),
+        "total_value": net,
+        "unit_price": net / positive_number(quantity) if quantity is not None else None,
+    }
+
+
+def calculate_payment_total(quantity, unit_value) -> float:
+    product = Decimal(str(positive_number(quantity))) * Decimal(str(positive_number(unit_value)))
+    with localcontext() as context:
+        context.prec = max(28, product.adjusted() + 3)
+        return float(product.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 @dataclass(frozen=True)
@@ -15,6 +44,10 @@ class DividendEvent:
     @property
     def source_key(self) -> str:
         return f"yahoo-dividend:{self.ticker}:{self.ex_date}"
+
+    @property
+    def value_fingerprint(self) -> str:
+        return hashlib.sha256(str(float(self.unit_value)).encode()).hexdigest()
 
     def validate(self) -> None:
         from core.utils.ticker import normalize_b3_ticker
@@ -31,6 +64,7 @@ class DividendPayment:
     quantity: float
     unit_value: float
     existing_id: int | None = None
+    withholding_rate: float | None = None
 
     def to_record(self) -> dict:
         try:
@@ -41,12 +75,12 @@ class DividendPayment:
             raise ValueError(
                 "Informe data de pagamento, quantidade e valor por ação válidos."
             ) from error
-        total = float(
-            (Decimal(str(quantity)) * Decimal(str(unit_value))).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-        )
+        total = calculate_payment_total(quantity, unit_value)
         positive_number(total)
+        if self.withholding_rate is not None and self.existing_id is None:
+            receipt = calculate_withholding(total, self.withholding_rate, quantity=quantity)
+            total = receipt["total_value"]
+            unit_value = receipt["unit_price"]
         return {
             "date": date,
             "quantity": quantity,

@@ -6,6 +6,7 @@ import pandas as pd
 from core.activity import ACTIVITY_EVENT_FIELDS, ACTIVITY_PAGE_SIZE, activity_event
 from core.b3_reconciliation import B3ImportContext, B3ImportRequest, B3ReconciliationPolicy
 from core.daos.dividend_sync import DividendSyncRepository
+from core.daos.movement_editing import MovementEditingRepository
 from core.database import db
 from core.portfolio_read import PortfolioLedger
 
@@ -20,7 +21,7 @@ _ACTIVITY_SQL = """
 """
 
 
-class PortfolioDAO(DividendSyncRepository):
+class PortfolioDAO(DividendSyncRepository, MovementEditingRepository):
     """Data Access Object (DAO) for managing SQLite database access on database/portfolio.db."""
 
     def __init__(self, db_manager=None):
@@ -682,6 +683,7 @@ class PortfolioDAO(DividendSyncRepository):
                 total_value,
                 quantity,
                 unit_price,
+                origin="MANUAL",
             )
             conn.commit()
             return changed
@@ -691,7 +693,9 @@ class PortfolioDAO(DividendSyncRepository):
             conn.close()
 
     @staticmethod
-    def _upsert_dividend_receipt(conn, date, ticker, kind, total, quantity, unit_price):
+    def _upsert_dividend_receipt(
+        conn, date, ticker, kind, total, quantity, unit_price, *, origin="LEGACY"
+    ):
         existing = conn.execute(
             "SELECT id, quantity, unit_price FROM dividends "
             "WHERE date=? AND ticker=? AND dividend_type=? AND total_value=?",
@@ -716,9 +720,9 @@ class PortfolioDAO(DividendSyncRepository):
             )
             return cursor.rowcount > 0, receipt_id
         cursor = conn.execute(
-            "INSERT INTO dividends (date,ticker,dividend_type,total_value,quantity,unit_price) "
-            "VALUES (?,?,?,?,?,?)",
-            (date, ticker, kind, total, quantity, unit_price),
+            "INSERT INTO dividends (date,ticker,dividend_type,total_value,quantity,unit_price,dividend_origin) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (date, ticker, kind, total, quantity, unit_price, origin),
         )
         return True, cursor.lastrowid
 
@@ -937,11 +941,12 @@ class PortfolioDAO(DividendSyncRepository):
         """Read both activity sources in one snapshot of the active portfolio."""
         conn = self.get_personal_connection()
         try:
-            return pd.read_sql_query(
+            records = pd.read_sql_query(
                 _ACTIVITY_SQL + " ORDER BY date DESC, source DESC, id DESC LIMIT ?",
                 conn,
                 params=(-1 if limit is None else limit,),
             )
+            return self._normalize_activity_numbers(records)
         finally:
             conn.close()
 
@@ -984,7 +989,12 @@ class PortfolioDAO(DividendSyncRepository):
                 "activity_event",
                 7,
                 lambda *values: activity_event(
-                    dict(zip(ACTIVITY_EVENT_FIELDS, values, strict=True))
+                    {
+                        field: self._read_legacy_number(value)
+                        if field in ("unit_price", "fees")
+                        else value
+                        for field, value in zip(ACTIVITY_EVENT_FIELDS, values, strict=True)
+                    }
                 ),
                 deterministic=True,
             )
@@ -997,7 +1007,21 @@ class PortfolioDAO(DividendSyncRepository):
                 conn,
                 params=(*params, ACTIVITY_PAGE_SIZE, (page - 1) * ACTIVITY_PAGE_SIZE),
             )
-            return {"records": records, "total": total, "page": page, "pages": pages}
+            records = self._normalize_activity_numbers(records)
+            dividend_links = self._linked_dividend_ids(conn)
+            snapshots = {
+                f"{row['source']}:{row['id']}": self._movement_snapshot(
+                    conn, row["source"], int(row["id"]), dividend_links=dividend_links
+                )
+                for row in records.to_dict("records")
+            }
+            return {
+                "records": records,
+                "total": total,
+                "page": page,
+                "pages": pages,
+                "edit_snapshots": snapshots,
+            }
         finally:
             conn.close()
 
@@ -1075,6 +1099,10 @@ class PortfolioDAO(DividendSyncRepository):
         """)
 
         dividend_columns = {row[1] for row in cursor.execute("PRAGMA table_info(dividends)")}
+        if "dividend_origin" not in dividend_columns:
+            cursor.execute(
+                "ALTER TABLE dividends ADD COLUMN dividend_origin TEXT NOT NULL DEFAULT 'LEGACY'"
+            )
         for column in ("quantity", "unit_price"):
             if column not in dividend_columns:
                 cursor.execute(f"ALTER TABLE dividends ADD COLUMN {column} REAL")

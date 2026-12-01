@@ -1,0 +1,22 @@
+.movement-table-scroll { width: 100%; overflow-x: auto; border: 1px solid var(--st-border-color, #8885); border-radius: .5rem; }
+.movement-table { border-collapse: collapse; width: 100%; font-size: .875rem; font-family: var(--st-font, sans-serif); }
+.movement-table th { text-align: left; background: var(--st-secondary-background-color, #f0f2f6); color: var(--st-text-color, #31333f); font-weight: 600; }
+.movement-table th, .movement-table td { padding: .55rem .65rem; border-bottom: 1px solid #8883; white-space: nowrap; }
+.movement-table tbody tr:last-child td { border-bottom: 0; }
+.movement-table button { font: inherit; cursor: pointer; }
+.movement-table .edit-cell { background: transparent; color: inherit; border: 0; padding: .15rem; text-align: left; }
+.movement-table .edit-cell:hover { text-decoration: underline; }
+.movement-table button:focus-visible, .movement-table input:focus-visible, .movement-table select:focus-visible { outline: 2px solid var(--st-primary-color, #ff4b4b); outline-offset: 2px; }
+.movement-table button:disabled { cursor: default; opacity: .55; }
+.movement-table input:not([type=checkbox]), .movement-table select { box-sizing: border-box; width: 9rem; padding: .4rem; border: 1px solid #8888; border-radius: .3rem; font: inherit; background: var(--st-background-color, white); color: var(--st-text-color, #31333f); }
+.movement-table input[data-field=ticker] { width: 6rem; text-transform: uppercase; }
+.movement-table input[data-field=quantity] { width: 7rem; }
+.movement-table input[data-field=date] { width: 10rem; }
+.movement-table select { width: 13rem; }
+.movement-table .movement-actions { min-width: 4rem; position: sticky; right: 0; background: inherit; border-left: 1px solid #8883; }
+.movement-table th:last-child { position: sticky; right: 0; }
+.movement-table .movement-actions:has(button) { min-width: 10rem; }
+.movement-table .save-row, .movement-table .cancel-row { border: 1px solid #8888; border-radius: .35rem; padding: .35rem .5rem; margin: .15rem; background: var(--st-background-color, white); color: var(--st-text-color, #31333f); }
+.movement-table .save-row { border-color: var(--st-primary-color, #ff4b4b); }
+.movement-table .total-toggle { display: block; font-size: .8rem; margin-bottom: .35rem; }
+.movement-table .movement-error { background: #ff4b4b18; color: var(--st-text-color, #31333f); white-space: normal; }

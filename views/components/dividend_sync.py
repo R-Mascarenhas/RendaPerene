@@ -11,6 +11,10 @@ from core.dividends import DividendPayment
 from core.utils.formatter import Formatter
 from services.assets_service import AssetService
 from views.cached_market_data import market_data_portfolio_context
+from views.components.dividend_withholding import (
+    render_withholding_controls,
+    render_withholding_preview,
+)
 from views.components.goal_editor_state import invalidate_goal_editor_state
 
 logger = logging.getLogger(__name__)
@@ -127,7 +131,8 @@ class DividendSyncWidget:
                 )
                 st.caption(
                     "O Yahoo não distingue JCP de dividendos. Confira a quantidade remunerada e os "
-                    "valores líquidos. A quantidade sugerida é histórica e pode exigir correção."
+                    "valores. Para JCP, escolha entre bruto com IRRF ou líquido já recebido. "
+                    "A quantidade sugerida é histórica e pode exigir correção."
                 )
                 count = st.number_input(
                     "Número de parcelas",
@@ -136,57 +141,65 @@ class DividendSyncWidget:
                     value=1,
                     key=form_key + "count",
                 )
-                with st.form(form_key + f"payments_{count}"):
-                    kind = st.selectbox(
-                        "Tipo do provento",
-                        list(_KINDS),
-                        index=None,
-                        format_func=_KINDS.get,
-                        key=form_key + "kind",
+                kind = st.selectbox(
+                    "Tipo do provento",
+                    list(_KINDS),
+                    index=None,
+                    format_func=_KINDS.get,
+                    key=form_key + "kind",
+                )
+                withholding_rate = render_withholding_controls(form_key, is_jcp=kind == "JCP")
+                payments = []
+                for index in range(count):
+                    st.markdown(f"**Parcela {index + 1}**")
+                    date = st.date_input(
+                        "Data de pagamento",
+                        value=None,
+                        format="DD/MM/YYYY",
+                        min_value=datetime.date(1900, 1, 1),
+                        max_value=datetime.date.max,
+                        key=form_key + f"{index}_date",
                     )
-                    payments = []
-                    for index in range(count):
-                        st.markdown(f"**Parcela {index + 1}**")
-                        date = st.date_input(
-                            "Data de pagamento",
-                            value=None,
-                            format="DD/MM/YYYY",
-                            min_value=datetime.date(1900, 1, 1),
-                            max_value=datetime.date.max,
-                            key=form_key + f"{index}_date",
+                    quantity = st.number_input(
+                        "Quantidade remunerada",
+                        min_value=0,
+                        value=suggestion["quantity"],
+                        key=form_key + f"{index}_quantity",
+                    )
+                    unit_value = st.number_input(
+                        "Valor por ação da parcela (R$)",
+                        min_value=0.0,
+                        value=float(event.unit_value / count),
+                        format="%.8f",
+                        key=form_key + f"{index}_value_{count}",
+                        help="Informe o valor bruto por ação, antes do IRRF."
+                        if withholding_rate is not None
+                        else "Informe o valor líquido por ação, já recebido ou a receber.",
+                    )
+                    existing = suggestion["existing"]
+                    chosen = None
+                    if existing:
+                        chosen = st.selectbox(
+                            "Este pagamento já está cadastrado?",
+                            ["new", *[row["id"] for row in existing]],
+                            index=None,
+                            placeholder="Confira para evitar duplicidade",
+                            key=form_key + f"{index}_existing",
+                            format_func=lambda item, existing=existing: (
+                                "Cadastrar novo pagamento"
+                                if item == "new"
+                                else self._payment_label(
+                                    next(row for row in existing if row["id"] == item)
+                                )
+                            ),
                         )
-                        quantity = st.number_input(
-                            "Quantidade remunerada",
-                            min_value=0,
-                            value=suggestion["quantity"],
-                            key=form_key + f"{index}_quantity",
+                    if quantity and unit_value and chosen in (None, "new"):
+                        render_withholding_preview(
+                            None, withholding_rate, quantity=quantity, unit_value=unit_value
                         )
-                        unit_value = st.number_input(
-                            "Valor por ação da parcela (R$)",
-                            min_value=0.0,
-                            value=float(event.unit_value / count),
-                            format="%.8f",
-                            key=form_key + f"{index}_value_{count}",
-                        )
-                        existing = suggestion["existing"]
-                        chosen = None
-                        if existing:
-                            chosen = st.selectbox(
-                                "Este pagamento já está cadastrado?",
-                                ["new", *[row["id"] for row in existing]],
-                                index=None,
-                                placeholder="Confira para evitar duplicidade",
-                                key=form_key + f"{index}_existing",
-                                format_func=lambda item, existing=existing: (
-                                    "Cadastrar novo pagamento"
-                                    if item == "new"
-                                    else self._payment_label(
-                                        next(row for row in existing if row["id"] == item)
-                                    )
-                                ),
-                            )
-                        payments.append((date, quantity, unit_value, chosen))
-                    submitted = st.form_submit_button("Revisar parcelas")
+                    payments.append((date, quantity, unit_value, chosen))
+                submitted = st.button("Revisar parcelas", key=form_key + "review")
+                signature = (selected, count, kind, withholding_rate, tuple(payments))
                 if submitted:
                     try:
                         if suggestion["existing"] and any(row[3] is None for row in payments):
@@ -197,6 +210,7 @@ class DividendSyncWidget:
                                 quantity,
                                 unit_value,
                                 chosen if isinstance(chosen, int) else None,
+                                withholding_rate=withholding_rate,
                             )
                             for date, quantity, unit_value, chosen in payments
                         ]
@@ -208,12 +222,13 @@ class DividendSyncWidget:
                             "rows": rows,
                             "selected": selected,
                             "count": count,
+                            "signature": signature,
                         }
                     except ValueError as error:
                         search_session.draft = None
                         st.error(str(error))
                 draft = search_session.draft
-                if draft and (draft["selected"] != selected or draft["count"] != count):
+                if draft and draft.get("signature") != signature:
                     search_session.draft = None
                     draft = None
                 if draft:

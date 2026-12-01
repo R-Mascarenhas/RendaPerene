@@ -79,7 +79,13 @@ class DividendSync:
                         continue
                     seen.add(event.source_key)
                     if event.source_key in reviewed:
-                        if reviewed[event.source_key]["unit_value"] != event.unit_value:
+                        previous = reviewed[event.source_key]
+                        altered = (
+                            previous["value_fingerprint"] != event.value_fingerprint
+                            if "value_fingerprint" in previous
+                            else previous.get("unit_value") != event.unit_value
+                        )
+                        if altered:
                             changed.append(symbol)
                         continue
                     cutoff = (
@@ -133,6 +139,8 @@ class DividendSync:
             raise ValueError("Confirme o tipo do provento.")
         if not payments:
             raise ValueError("Informe pelo menos uma parcela.")
+        if kind != "JCP" and any(payment.withholding_rate is not None for payment in payments):
+            raise ValueError("O cálculo de IRRF está disponível apenas para JCP.")
         records = [payment.to_record() for payment in payments]
         linked = [row["existing_id"] for row in records if row["existing_id"] is not None]
         if len(linked) != len(set(linked)):

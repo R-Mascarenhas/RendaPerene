@@ -121,6 +121,7 @@ class SessionManager:
             "b3_import_success_msg",
             "b3_import_preview",
             "b3_import_preview_serial",
+            "movement_edit_success",
             SESSION_BIRTH_DATE,
             SESSION_RETIREMENT_AGE,
             SESSION_DESIRED_INCOME_MW,
@@ -161,6 +162,7 @@ class SessionManager:
             SESSION_ACTIVE_DATABASE_GENERATION,
         )
         portfolio_prefixes = (
+            "movement_editor_",
             "dividend_search_",
             "dividend_sync_v4_",
             "b3_match_",

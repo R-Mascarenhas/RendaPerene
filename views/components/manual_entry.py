@@ -16,7 +16,9 @@ from core.strings import (
 from core.utils.formatter import Formatter
 from services.assets_service import AssetService
 from views.cached_market_data import StreamlitCachedMarketData as MarketData
+from views.components.dividend_withholding import render_withholding_controls
 from views.components.goal_editor_state import invalidate_goal_editor_state
+from views.components.manual_dividend_fields import render_manual_dividend_fields
 
 
 class ManualEntryWidget:
@@ -226,12 +228,16 @@ class ManualEntryWidget:
                 qty = 0
                 price = 0.0
                 fees = 0.0
-                total_val = st.number_input(
-                    "Valor Total Recebido (R$)",
-                    min_value=0.01,
-                    value=10.00,
-                    step=0.1,
-                    key=f"{context_key}_income",
+                receipt_ticker = (
+                    ticker_selection.split(" - ")[0].strip().upper()
+                    if ticker_selection != "--- Selecione ---"
+                    else None
+                )
+                withholding_rate = render_withholding_controls(
+                    context_key, is_jcp="JCP" in entry_type
+                )
+                total_val, receipt_quantity, receipt_price = render_manual_dividend_fields(
+                    context_key, ticker=receipt_ticker, withholding_rate=withholding_rate
                 )
 
             submit = st.button("Registrar Lançamento", key=f"{context_key}_submit")
@@ -323,8 +329,29 @@ class ManualEntryWidget:
                             else ("JCP" if "JCP" in entry_type else "Rendimento")
                         )
                         try:
+                            receipt = AssetService.prepare_manual_dividend(
+                                total_val,
+                                receipt_quantity,
+                                receipt_price,
+                                withholding_rate=withholding_rate,
+                            )
+                            if (
+                                receipt_quantity is None or receipt_price is None
+                            ) and st.session_state.get(
+                                context_key + "_receipt_mode"
+                            ) == "Quantidade e valor unitário":
+                                raise ValueError(
+                                    "Informe a quantidade e o valor unitário do provento."
+                                )
+                            total_val = receipt["total_value"]
+                            receipt_price = receipt["unit_price"]
                             success = AssetService.add_dividend(
-                                ticker_input, date.strftime("%Y-%m-%d"), div_type, total_val
+                                ticker_input,
+                                date.strftime("%Y-%m-%d"),
+                                div_type,
+                                total_val,
+                                receipt_quantity,
+                                receipt_price,
                             )
                         except ValueError as error:
                             self._show_error(context_key, str(error))

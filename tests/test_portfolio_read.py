@@ -124,6 +124,73 @@ def test_annual_dividends_preserve_sold_assets_gaps_and_payment_cutoff():
     }
 
 
+@pytest.mark.parametrize("sold_quantity", [5, 10])
+def test_summary_preserves_receipts_after_partial_or_total_sale(sold_quantity):
+    AssetService.add_transaction("BBAS3", "2023-01-01", "BUY", 10, 20)
+    AssetService.add_dividend("BBAS3", "2023-11-30", "DIVIDEND", 10)
+    AssetService.add_dividend("BBAS3", "2023-12-02", "JCP", 20)
+    AssetService.add_dividend("BBAS3", "2024-06-01", "DIVIDEND", 30)
+    AssetService.add_transaction("BBAS3", "2024-07-01", "SELL", sold_quantity, 25)
+    AssetService.add_transaction("CXSE3", "2024-01-01", "BUY", 10, 20)
+    AssetService.add_dividend("CXSE3", "2024-12-01", "YIELD", 40)
+    AssetService.add_dividend("BBAS3", "2024-12-02", "DIVIDEND", 999)
+
+    reads = reader()
+    portfolio = reads.read_portfolio(today_date=datetime.date(2024, 12, 1))
+    assert portfolio.summary["total_dividends"] == 100
+    assert portfolio.summary["l12m_dividends"] == 90
+    assert portfolio.summary["ytd_dividends"] == 70
+    assert reads.read_annual_dividends(today_date=datetime.date(2024, 12, 1)).iloc[-1][
+        "received_dividends"
+    ] == portfolio.summary["ytd_dividends"]
+    assert portfolio.summary["total_equity"] == (20 - sold_quantity) * 30
+    assert portfolio.summary["overall_yoc"] == pytest.approx(
+        23.333333333333 if sold_quantity == 5 else 20
+    )
+    assert portfolio.summary["overall_l12m_yoc"] == pytest.approx(
+        21.666666666667 if sold_quantity == 5 else 20
+    )
+
+
+@pytest.mark.parametrize("with_transactions", [False, True])
+def test_summary_preserves_receipts_without_open_positions(with_transactions):
+    if with_transactions:
+        AssetService.add_transaction("BBAS3", "2023-01-01", "BUY", 10, 20)
+        AssetService.add_transaction("BBAS3", "2024-07-01", "SELL", 10, 25)
+    AssetService.add_dividend("BBAS3", "2023-11-30", "DIVIDEND", 10)
+    AssetService.add_dividend("BBAS3", "2023-12-02", "JCP", 20)
+    AssetService.add_dividend("BBAS3", "2024-06-01", "DIVIDEND", 30)
+    AssetService.add_dividend("BBAS3", "2024-12-02", "DIVIDEND", 999)
+    portfolio = reader().read_portfolio(today_date=datetime.date(2024, 12, 1))
+
+    assert portfolio.positions.empty
+    assert portfolio.summary["total_dividends"] == 60
+    assert portfolio.summary["l12m_dividends"] == 50
+    assert portfolio.summary["ytd_dividends"] == 30
+    assert portfolio.summary["total_equity"] == 0
+    assert portfolio.summary["total_invested"] == 0
+    assert not portfolio.summary["ratios_available"]
+    assert pd.isna(portfolio.summary["overall_yoc"])
+    assert pd.isna(portfolio.summary["overall_l12m_yoc"])
+
+
+def test_summary_respects_start_date_and_payment_day_without_a_write():
+    AssetService.add_transaction("BBAS3", "2024-01-01", "BUY", 10, 20)
+    AssetService.add_dividend("BBAS3", "2023-12-02", "JCP", 20)
+    AssetService.add_dividend("BBAS3", "2024-06-01", "DIVIDEND", 30)
+    AssetService.add_dividend("BBAS3", "2024-12-02", "DIVIDEND", 40)
+    reads = reader()
+    before = reads.read_portfolio(
+        today_date=datetime.date(2024, 12, 1), start_date="2024-01-01"
+    )
+    after = reads.read_portfolio(
+        today_date=datetime.date(2024, 12, 2), start_date="2024-01-01"
+    )
+    for name in ("total_dividends", "l12m_dividends", "ytd_dividends"):
+        assert before.summary[name] == 30
+        assert after.summary[name] == 70
+
+
 @pytest.mark.parametrize("records", ["empty", "future", "dividends", "pending", "transactions"])
 def test_annual_dividends_do_not_require_positions_or_known_costs(records):
     if records == "future":

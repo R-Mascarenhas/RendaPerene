@@ -44,6 +44,8 @@ def test_bound_form_saves_only_selected_ticker_and_refreshes_projections(mock_db
         return entry_type
     monkeypatch.setattr(st, "selectbox", selectbox)
     monkeypatch.setattr(st, "date_input", lambda *a, **kw: today)
+    monkeypatch.setattr(st, "radio", lambda label, options, **kw:
+                        "Valor líquido" if label == "Valor informado do JCP" else options[0])
     monkeypatch.setattr(st, "number_input", lambda *a, **kw: 2)
     monkeypatch.setattr(st, "button", lambda *a, **kw: True)
     reruns = []

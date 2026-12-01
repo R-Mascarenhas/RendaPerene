@@ -25,7 +25,7 @@ def test_receivable_activity_keeps_received_event_color(monkeypatch, theme, kind
     assert style_activity_row(receivable_row) == style_activity_row(received_row)
 
 
-def test_activity_table_formats_values_and_empty_state(monkeypatch):
+def test_activity_table_formats_values_and_empty_state(monkeypatch, movement_table):
     from views.components.portfolio_activity import PortfolioActivityWidget
 
     tables, messages = [], []
@@ -42,7 +42,6 @@ def test_activity_table_formats_values_and_empty_state(monkeypatch):
     AssetService.add_transaction("BBAS3", "2026-01-01", "BUY", 10, 20, 2)
     AssetService.add_dividend("BBAS3", "2026-01-02", "JCP", 12)
     widget.render(limit=None)
-    assert tables[0].columns.tolist() == ["Data", "Evento", "Ticker", "Quantidade", "Valor"]
     assert tables[0]["Data"].tolist() == ["02/01/2026", "01/01/2026"]
     assert tables[0]["Valor"].tolist() == ["R$ 12,00", "R$ 202,00"]
     assert tables[0]["Quantidade"].tolist() == ["10 (estimada)", "10"]
@@ -85,7 +84,7 @@ def test_dashboard_shows_activity_without_current_positions(monkeypatch):
     assert rendered == ["annual_dividends", "dividend_growth", True]
 
 
-def test_recent_history_button_opens_operations_and_all_events():
+def test_recent_history_button_opens_operations_and_all_events(movement_table):
     from streamlit.testing.v1 import AppTest
 
     for day in range(1, 13):
@@ -122,7 +121,7 @@ elif selected == TAB_ASSETS:
     assert app.dataframe[0].value.iloc[0]["Data"] == "12/01/2026"
 
 
-def test_activity_table_shows_pending_cost_instead_of_zero(monkeypatch):
+def test_activity_table_shows_pending_cost_instead_of_zero(monkeypatch, movement_table):
     from views.components.portfolio_activity import PortfolioActivityWidget
 
     AssetService.process_b3_import(pd.DataFrame([{
@@ -136,13 +135,21 @@ def test_activity_table_shows_pending_cost_instead_of_zero(monkeypatch):
     assert tables[0].iloc[0]["Valor"] == "Custo pendente"
 
 
-def test_receipt_table_distinguishes_reported_estimated_and_unknown_quantities(monkeypatch):
+def test_receipt_table_distinguishes_reported_estimated_and_unknown_quantities(monkeypatch, movement_table):
     from views.components.portfolio_activity import PortfolioActivityWidget
 
-    AssetService.add_dividend("BBAS3", "2026-01-01", "DIVIDEND", 10, quantity=0.5, unit_price=20)
+    AssetService.process_b3_import(pd.DataFrame([{
+        "Data": "01/01/2026", "Movimentação": "Dividendo", "Produto": "BBAS3",
+        "Quantidade": 0.5, "Preço unitário": 20, "Valor da Operação": 10,
+        "Entrada/Saída": "Crédito",
+    }]))
     AssetService.add_dividend("BBAS3", "2026-01-02", "JCP", 10, unit_price=0.125)
     AssetService.add_dividend("CXSE3", "2026-01-03", "YIELD", 10)
     tables = []
     monkeypatch.setattr(st, "dataframe", lambda data, **kwargs: tables.append(data.data))
     PortfolioActivityWidget().render(limit=None)
     assert tables[0]["Quantidade"].tolist() == ["—", "80 (estimada)", "0,5"]
+    estimated = next(row for row in movement_table.data["rows"] if row["display"]["event"] == "JCP")
+    assert estimated["values"]["quantity"] is None
+    imported = next(row for row in movement_table.data["rows"] if row["display"]["quantity"] == "0,5")
+    assert not imported["editable"]

@@ -1,8 +1,36 @@
 # Desenvolvimento e distribuição
 
-Para instalar e executar a partir do código, siga o [README](../README.md).
 O código-fonte, seus identificadores e comentários técnicos permanecem em inglês;
 a interface e a documentação do projeto estão em português brasileiro (PT-BR).
+
+## Executar pelo código-fonte
+
+Requisitos: **Python 3.10 a 3.14**, `pip` e Git para clonar o repositório.
+As dependências, incluindo Streamlit, são instaladas pelo comando abaixo.
+
+```bash
+git clone https://github.com/R-Mascarenhas/RendaPerene.git
+cd RendaPerene
+```
+
+No Linux:
+
+```bash
+python3 -m venv venv
+venv/bin/python -m pip install .
+venv/bin/streamlit run app.py
+```
+
+No Windows PowerShell:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install .
+.\venv\Scripts\streamlit.exe run app.py
+```
+
+Na primeira execução, o aplicativo inicializa a carteira no diretório de dados do
+usuário. Novas versões usam esse mesmo diretório.
 
 ## Ambiente de desenvolvimento
 

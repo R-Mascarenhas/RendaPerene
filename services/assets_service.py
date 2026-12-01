@@ -12,7 +12,7 @@ import pandas as pd
 from core.activity import ACTIVITY_EVENTS, activity_event
 from core.b3_reconciliation import B3ImportContext, B3ReconciliationPolicy
 from core.daos.portfolio_dao import PortfolioDAO
-from core.dividends import payment_event_label
+from core.dividends import calculate_payment_total, calculate_withholding, payment_event_label
 from core.ports import (
     DividendProvider,
     ExcelParserPort,
@@ -152,6 +152,114 @@ class AssetService:
             raise ValueError("Selecione um provento cadastrado.")
         return self._portfolio_repo.reschedule_dividend(receipt_id, normalized, expected_revision)
 
+    @staticmethod
+    def _validate_movement_identity(source, record_id):
+        if source not in ("transaction", "dividend") or (
+            isinstance(record_id, bool) or not isinstance(record_id, int) or record_id <= 0
+        ):
+            raise ValueError("Selecione uma movimentação válida.")
+
+    @staticmethod
+    def _movement_number(value, label, *, allow_zero=False):
+        try:
+            number = float(value)
+        except (ValueError, TypeError, OverflowError):
+            raise ValueError(f"Informe {label} válido.") from None
+        if (
+            isinstance(value, bool)
+            or not math.isfinite(number)
+            or (number < 0 if allow_zero else number <= 0)
+        ):
+            raise ValueError(f"Informe {label} válido.")
+        return number
+
+    @hybridmethod
+    def prepare_manual_dividend(
+        self, total_value=None, quantity=None, unit_price=None, *, withholding_rate=None
+    ):
+        """Validate explicit receipt metadata and calculate an optional total in cents."""
+        quantity = (
+            self._movement_number(quantity, "uma quantidade") if quantity is not None else None
+        )
+        if quantity is not None and not quantity.is_integer():
+            raise ValueError("Informe uma quantidade inteira de ações para o provento manual.")
+        if quantity is not None:
+            quantity = int(quantity)
+        unit_price = (
+            self._movement_number(unit_price, "um valor unitário")
+            if unit_price is not None
+            else None
+        )
+        if total_value is None:
+            if quantity is None or unit_price is None:
+                raise ValueError("Informe o total ou a quantidade e o valor unitário do provento.")
+            total_value = calculate_payment_total(quantity, unit_price)
+        receipt = {
+            "total_value": self._movement_number(total_value, "um valor total"),
+            "quantity": quantity,
+            "unit_price": unit_price,
+        }
+        if withholding_rate is not None:
+            taxed = calculate_withholding(total_value, withholding_rate, quantity=quantity)
+            receipt.update(total_value=taxed["total_value"], unit_price=taxed["unit_price"])
+        return receipt
+
+    @hybridmethod
+    def get_movement_for_edit(self, source, record_id):
+        self._validate_movement_identity(source, record_id)
+        return self._portfolio_repo.get_movement_for_edit(source, record_id)
+
+    @hybridmethod
+    def update_movement(self, source, record_id, values, expected_revision):
+        """Validate one complete draft; the repository rechecks origin and revision atomically."""
+        self._validate_movement_identity(source, record_id)
+        if (
+            isinstance(expected_revision, bool)
+            or not isinstance(expected_revision, int)
+            or expected_revision < 0
+        ):
+            raise ValueError("Atualize o histórico antes de editar a movimentação.")
+        try:
+            day = datetime.date.fromisoformat(str(values.get("date"))).isoformat()
+        except (TypeError, ValueError):
+            raise ValueError("Informe uma data válida.") from None
+        normalized = {"date": day, "ticker": normalize_b3_ticker(values.get("ticker", ""))}
+        if source == "dividend":
+            kind = values.get("dividend_type")
+            if kind not in ("DIVIDEND", "JCP", "YIELD"):
+                raise ValueError("Selecione um tipo de provento válido.")
+            normalized["dividend_type"] = kind
+            normalized.update(
+                self.prepare_manual_dividend(
+                    values.get("total_value"), values.get("quantity"), values.get("unit_price")
+                )
+            )
+        else:
+            kind = values.get("transaction_type")
+            if kind not in ("BUY", "SELL", "GROUP"):
+                raise ValueError("Selecione um tipo de movimentação válido.")
+            quantity = self._movement_number(values.get("quantity"), "uma quantidade")
+            if not quantity.is_integer():
+                raise ValueError("Informe uma quantidade inteira de ações.")
+            price = self._movement_number(
+                values.get("unit_price"), "um preço unitário", allow_zero=True
+            )
+            fees = self._movement_number(values.get("fees"), "um valor de taxas", allow_zero=True)
+            if kind == "GROUP" and (price != 0 or fees != 0):
+                raise ValueError("Grupamentos não têm preço ou taxas.")
+            if kind == "SELL" and price == 0:
+                raise ValueError("Informe um preço unitário positivo para a venda.")
+            if kind == "BUY" and price == 0 and fees != 0:
+                raise ValueError("Desdobros e bonificações não têm taxas.")
+            if not math.isfinite(quantity * price + fees) or quantity > 2**63 - 1:
+                raise ValueError("Quantidade ou valor fora do limite permitido.")
+            normalized.update(
+                transaction_type=kind, quantity=int(quantity), unit_price=price, fees=fees
+            )
+        return self._portfolio_repo.update_movement(
+            source, record_id, normalized, expected_revision
+        )
+
     @hybridmethod
     def add_transaction(
         self,
@@ -207,7 +315,7 @@ class AssetService:
         ticker: str,
         date: str,
         dividend_type: str,
-        total_value: float,
+        total_value: float | None = None,
         quantity: float | None = None,
         unit_price: float | None = None,
     ) -> bool:
@@ -220,13 +328,14 @@ class AssetService:
         elif dividend_type in ("Rendimento", "YIELD"):
             dividend_type = "YIELD"
 
+        receipt = self.prepare_manual_dividend(total_value, quantity, unit_price)
         success = self._portfolio_repo.insert_dividend(
             date,
             ticker,
             dividend_type,
-            total_value,
-            self._positive_number(quantity),
-            self._positive_number(unit_price),
+            receipt["total_value"],
+            receipt["quantity"],
+            receipt["unit_price"],
         )
         if success:
             logger.info("portfolio.dividend_saved")
@@ -662,6 +771,17 @@ class AssetService:
             return df_positions["ticker"].tolist()
         return df_positions.loc[df_positions["quantity"] > 0, "ticker"].tolist()
 
+    @hybridmethod
+    def get_current_share_quantity(self, ticker: str | None) -> int | None:
+        """Suggest today's whole positive holding for a new manual dividend receipt."""
+        if not ticker:
+            return None
+        quantity = self._portfolio_repo.get_quantity_on_date(
+            normalize_b3_ticker(ticker), datetime.date.today().isoformat()
+        )
+        number = self._positive_number(quantity)
+        return int(quantity) if number is not None and number.is_integer() else None
+
     @staticmethod
     def _positive_number(value) -> float | None:
         """Accept usable numeric metadata without converting missing values to zero."""
@@ -740,7 +860,20 @@ class AssetService:
             event,
             ticker,
         )
-        result["activity"] = self._prepare_activity(result.pop("records"))
+        records = result.pop("records")
+        snapshots = result.pop("edit_snapshots", {})
+        result["activity"] = self._prepare_activity(records)
+        result["movements"] = [
+            {
+                **snapshots.get(f"{record['source']}:{record['id']}", {}),
+                "id": int(record["id"]),
+                "source": record["source"],
+                **activity,
+            }
+            for record, activity in zip(
+                records.to_dict("records"), result["activity"].to_dict("records"), strict=True
+            )
+        ]
         return result
 
     def _prepare_activity(self, records: pd.DataFrame) -> pd.DataFrame:

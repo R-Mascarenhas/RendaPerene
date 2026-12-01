@@ -1,5 +1,37 @@
 import pytest
 
+
+@pytest.fixture
+def movement_table(monkeypatch):
+    """Test adapter for the public table renderer; browser tests cover its controls."""
+    from types import SimpleNamespace
+    import pandas as pd
+    import streamlit as st
+
+    capture = SimpleNamespace(data=None, event=None, sequence=0)
+
+    def send(kind, row_key, values=None):
+        capture.sequence += 1
+        capture.event = {
+            "instance": capture.data["instance"], "sequence": capture.sequence,
+            "kind": kind, "row_key": row_key, "values": values,
+        }
+
+    def render(data, key):
+        capture.data = data
+        labels = {"date": "Data", "event": "Evento", "ticker": "Ticker", "quantity": "Quantidade",
+                  "unit_price": "Valor unitário", "fees": "Taxas", "total_value": "Valor"}
+        frame = pd.DataFrame([{labels[key]: value for key, value in row["display"].items()}
+                              for row in data["rows"]])
+        st.dataframe(frame.style)
+        event = capture.event
+        capture.event = None
+        return {"action": event}
+
+    capture.send = send
+    monkeypatch.setattr("views.components.movement_editor.render_movement_table", render)
+    return capture
+
 from core.daos.assets_catalog_dao import AssetsCatalogDAO
 from core.daos.planning_dao import PlanningDAO
 from core.daos.portfolio_dao import PortfolioDAO

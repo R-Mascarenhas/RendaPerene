@@ -89,7 +89,7 @@ def test_history_pages_and_options_use_only_the_active_portfolio(tmp_path):
         assert AssetService.get_activity_filter_options()["tickers"] == [ticker]
 
 
-def test_history_ui_navigates_resets_filters_and_handles_invalid_period():
+def test_history_ui_navigates_resets_filters_and_handles_invalid_period(movement_table):
     from streamlit.testing.v1 import AppTest
 
     for day in range(1, 29):

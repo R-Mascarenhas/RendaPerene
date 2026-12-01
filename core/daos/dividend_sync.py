@@ -69,7 +69,7 @@ class DividendSyncRepository:
             record = {
                 "ticker": event.ticker,
                 "ex_date": event.ex_date,
-                "unit_value": event.unit_value,
+                "value_fingerprint": event.value_fingerprint,
                 "receipt_ids": ids,
             }
             self._record_dividend_source(

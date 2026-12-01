@@ -436,7 +436,7 @@ somente leitura e pode ser substituído por uma nova versão sem migração.
 | `transactions` | Registro das movimentações da carteira: `id`, `date`, `ticker`, `transaction_type`, `quantity`, `unit_price`, `fees`, `transaction_origin` e `cost_status` (`KNOWN`, `PENDING`, `CORRECTED`). `date` mantém a data manual nas operações conciliadas e recebe a data da planilha nas novas importações. `transaction_origin` identifica a origem do cadastro: operações manuais permanecem `MANUAL` após a conciliação; novas importações são `B3`. Os tipos persistidos são `BUY`, `SELL` e `GROUP`; entradas de custódia usam o efeito de quantidade de `BUY`, mas sua origem as exclui de aportes e metas de compras. |
 | `b3_import_records` | Identidade SHA-256 dos campos normalizados da movimentação, registro original normalizado em JSON, natureza do evento, vínculo opcional à transação e decisão de importação. Transferências ignoradas e conciliações de grupos permanecem registradas sem uma transação agregada. |
 | `b3_manual_reconciliations` | Liga uma linha B3 a uma ou mais operações manuais preservadas individualmente. Cada operação manual só pode integrar uma conciliação. |
-| `dividends` | Pagamentos confirmados, recebidos ou futuros: `id`, `date` (pagamento), `ticker`, `dividend_type`, `total_value` e os campos opcionais `quantity` e `unit_price` (`REAL`); os tipos são `DIVIDEND`, `JCP` e `YIELD`. O dia local determina se o pagamento ainda está a receber. |
+| `dividends` | Pagamentos confirmados, recebidos ou futuros: `id`, `date` (pagamento), `ticker`, `dividend_type`, `total_value`, os campos opcionais `quantity` e `unit_price` (`REAL`) e `dividend_origin` (`MANUAL` para novos cadastros manuais; `LEGACY` por padrão). Os tipos são `DIVIDEND`, `JCP` e `YIELD`. O dia local determina se o pagamento ainda está a receber. |
 | `tracked_market_assets` | Tickers acompanhados manualmente. Os ativos em carteira são combinados com essa lista no monitor de mercado. |
 | `dividend_corrections` | Ajustes de dividendos por ticker e por ano, identificados por `(ticker, year)`. |
 | `planning_configuration` | Configuração única (`id = 1`): data de nascimento, idade de aposentadoria, dados de renda, taxa de juros anual, salário mínimo, patrimônio inicial, modalidade de renda, parâmetros do modelo de Bazin e data opcional de início do planejamento. |
@@ -455,6 +455,57 @@ A versão 4 adiciona `dividends.quantity` e `dividends.unit_price` como campos o
 preencher estimativas no banco nem alterar os totais existentes. A migração é idempotente.
 O mecanismo de backup e restauração usa essa versão para migrar backups antigos e rejeitar
 esquemas futuros. Alterações de metadados dos proventos avançam a revisão das projeções locais.
+
+A versão 7 adiciona `dividends.dividend_origin`, com padrão `LEGACY`, sem inferir a origem
+dos pagamentos anteriores ou modificar seus valores. Novos pagamentos cadastrados por
+`AssetService.add_dividend()` recebem `MANUAL`; completar metadados de um pagamento existente
+não altera sua origem. Pagamentos de integrações continuam identificados pelos vínculos em
+`b3_import_records`. A migração é idempotente e participa da migração de backups antigos.
+
+`AssetService.get_movement_for_edit()` retorna um rascunho com os valores, a revisão local e a
+permissão de edição; `update_movement()` valida e grava a correção. A implementação interna
+`core/daos/movement_editing.py`, usada por `PortfolioDAO` e exposta por `PortfolioPort`,
+revalida revisão, origem, vínculos e duplicatas sob `BEGIN IMMEDIATE`. Somente operações
+`MANUAL` sem vínculos diretos ou em `b3_manual_reconciliations`, e pagamentos `MANUAL` sem
+vínculos de integração, aceitam edição completa. Registros antigos sem origem comprovável
+permanecem bloqueados. Os IDs e a origem são preservados; operações e proventos mantêm suas
+respectivas categorias de registro. Os gatilhos existentes avançam a revisão e invalidam as
+leituras em cache. Um salvamento sem alteração não avança a revisão.
+
+`MovementEditorWidget` apresenta a própria tabela do histórico, usando os arquivos locais
+`movement_table.js` e `movement_table.css` com `st.components.v2`. Células editáveis mostram
+um lápis; a linha oferece salvar e cancelar. Campos derivados e registros protegidos não
+oferecem edição. A página carrega valores originais, permissões e revisões na mesma leitura
+SQLite, reutilizando os vínculos de proventos para as 25 linhas. O snapshot original do
+rascunho fica em Python; os campos digitados permanecem no navegador até salvar ou cancelar.
+Eventos identificam a instância e possuem sequência para impedir reprocessamento em reruns.
+A instância pertence à carteira, geração, filtros e página; mudar esse contexto descarta a
+edição. Salvar atualiza a aplicação inteira e invalida os rascunhos de metas. Conflitos ou
+falhas preservam os campos digitados na linha, com opção de cancelar e reabrir.
+
+A leitura do histórico e dos rascunhos de movimentações converte campos numéricos legados
+armazenados como texto em PT-BR, aceitando espaços externos, vírgula decimal e ponto de
+milhar. A normalização ocorre em memória no DAO; abrir a tela não regrava a carteira nem
+avança sua revisão. `Formatter` e o editor recebem números. Valores inválidos ou ambíguos
+geram uma mensagem de validação, sem substituir dados financeiros por zero.
+Filtros de eventos e verificações de duplicatas usam a mesma normalização para manter
+a classificação e as proteções ao editar registros antigos.
+
+`render_manual_dividend_fields()` apresenta o cadastro manual com quantidade inteira positiva.
+Ao escolher quantidade e valor unitário, `AssetService.get_current_share_quantity()` consulta
+a posição até o dia atual por `PortfolioPort.get_quantity_on_date()`, independente da data
+de pagamento digitada. A tela sugere esse valor ao iniciar o campo ou trocar o ativo, usando
+estado já separado por carteira e geração. Reruns preservam a quantidade ajustada pelo usuário.
+Ausência de posição mantém o campo vazio; falha na consulta permite preencher manualmente.
+`AssetService.prepare_manual_dividend()`, também usada pela edição, rejeita quantidades
+fracionárias digitadas manualmente, valida valores positivos e finitos, calcula totais com
+arredondamento decimal de meio para cima em centavos e permite total explícito diferente do
+produto. Pré-visualizações no navegador não substituem a validação e o cálculo ao salvar.
+O editor preserva a precisão dos valores unitários, inclusive dízimas e notação científica;
+apenas os totais calculados são arredondados em centavos, sem impor passo decimal ao unitário.
+Quantidades fracionárias importadas e estimativas existentes são preservadas; nenhuma
+quantidade estimada é gravada automaticamente como informada. Não há nova migração para
+essa mudança de interface e validação.
 
 As operações mantêm apenas `transactions.date`. Uma conciliação confirmada preserva a data,
 o preço e as taxas dos lançamentos manuais; a data original da B3 fica no JSON de origem em
@@ -778,6 +829,15 @@ são apresentadas como indisponibilidade, sem produzir um recebimento de valor z
 sugere a quantidade histórica anterior à data-ex e exige confirmação de tipo, quantidade,
 valor por ação e datas das parcelas. A consulta só lê a carteira; as views não calculam totais.
 O total de cada nova parcela é quantidade × unitário, arredondado em centavos por `ROUND_HALF_UP`.
+Para JCP, tanto o lançamento manual quanto a revisão Yahoo oferecem valor bruto com IRRF
+editável (inicialmente 17,5%) ou valor já líquido sem desconto. `core/dividends.py` centraliza
+o cálculo: arredonda o bruto em centavos, calcula e arredonda o imposto por parcela e subtrai
+do bruto. `total_value` e `unit_price` recebem apenas valores líquidos (unitário líquido =
+total líquido / quantidade no modo bruto). Bruto e alíquota existem somente no formulário;
+não há novas colunas. Pagamentos existentes e importações B3 não recebem desconto automático.
+Alterações nos dados da revisão invalidam a prévia antes da confirmação. Decisões Yahoo
+legadas que contêm `unit_value` continuam legíveis; novas decisões guardam apenas sua
+impressão digital para detectar mudanças, sem persistir o valor bruto original.
 Associar um pagamento já cadastrado preserva os seus valores. A confirmação de todas as parcelas
 é atômica; uma revisão obsoleta ou associação inválida provoca rollback.
 `prepare_dividend_search()` captura o ledger, decisões e provedor na thread de apresentação;
@@ -801,7 +861,7 @@ ou uma falha da fonte.
 Sem alterar o schema ou sua versão, `PortfolioDAO` reutiliza `b3_import_records` como registro
 de origem de proventos: `event_kind='DIVIDEND'`, `transaction_id=NULL`, chaves nos namespaces
 `yahoo-dividend:` e `b3-dividend:`, e decisões `DIVIDEND_CONFIRMED`, `DIVIDEND_IGNORED` ou
-`DIVIDEND_B3`. O JSON Yahoo preserva ticker, data-ex, valor original e IDs das parcelas;
+`DIVIDEND_B3`. O JSON Yahoo preserva ticker, data-ex, uma impressão SHA-256 do valor original e IDs das parcelas;
 o registro B3 identifica os pagamentos associados e preserva a linha de origem, incluindo
 instituição e ocorrência para distinguir créditos iguais. Essas linhas não participam dos joins de
 transações nem das conciliações de negociações. Permanecem nos backups da carteira, dispensando
@@ -953,6 +1013,12 @@ exibido e o ledger persistido após reiniciar o servidor e abrir uma nova sessã
 Não há mudança no schema ou no comportamento de produção. O CI executa essa suíte em um
 job Chromium/Ubuntu e preserva logs, capturas e traces nas falhas; os comandos estão no
 [guia de desenvolvimento](docs/development.md#testes-ponta-a-ponta-e2e).
+
+`e2e/test_movement_editing.py` inicia uma tela isolada do histórico com SQLite temporário e
+o componente real do Streamlit, sem fontes externas de dados. Verifica edição e cancelamento
+na própria linha, quantidade inteira manual, preservação de frações importadas e conflitos
+com gravações concorrentes. Os testes Python usam um adaptador do renderizador para validar
+paginação, mensagens e eventos sem depender do navegador.
 
 ```bash
 venv/bin/pytest

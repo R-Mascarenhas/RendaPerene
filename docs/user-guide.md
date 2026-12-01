@@ -1,8 +1,41 @@
 # Guia de uso do RendaPerene
 
-Este guia reúne as funcionalidades e os procedimentos de carteira, planejamento,
-importação e recuperação. Para instalar e iniciar o aplicativo, consulte o
-[README](../README.md).
+Este guia reúne os procedimentos de instalação, carteira, planejamento, importação
+e recuperação. Para uma apresentação do projeto, consulte o [README](../README.md).
+
+## Instalação e atualizações
+
+Baixe a versão mais recente nas
+[releases](https://github.com/R-Mascarenhas/RendaPerene/releases/latest):
+
+- **Windows 10 ou posterior, 64 bits:** instalador `.exe`.
+- **Ubuntu, 64 bits:** pacote `.deb`.
+
+No Windows, execute o instalador. O destino sugerido é
+`%LOCALAPPDATA%\Programs\RendaPerene`, sem exigir administrador; você pode escolher outra pasta.
+Use o atalho criado no menu Iniciar ou, opcionalmente, na área de trabalho. Para atualizar,
+feche o aplicativo e execute o novo instalador: ele reutiliza a pasta escolhida e mantém os
+mesmos atalhos, preservando carteiras, configurações e backups.
+
+No Ubuntu, instale o `.deb` pelo gerenciador de aplicativos ou pelo terminal:
+
+```bash
+sudo apt install ./RendaPerene-vX.Y.Z-ubuntu-x64.deb
+```
+
+Abra **RendaPerene** no menu de aplicativos ou execute `rendaperene` no terminal, sem `sudo`.
+Para atualizar, feche o aplicativo e instale o novo `.deb` da mesma forma: a entrada no menu e
+os dados são preservados. A instalação usa `/opt/rendaperene`, gerenciada pelo sistema.
+As distribuições incluem o ambiente necessário, sem exigir instalação separada de Python.
+
+Se você usa um ZIP ou TAR.GZ antigo, baixe o primeiro instalador manualmente nas releases:
+o aviso das versões antigas procura apenas os formatos anteriores. Depois, passe a usar o
+atalho da instalação; uma cópia antiga do executável continuará abrindo a versão antiga.
+
+É necessário um navegador. Consultas de mercado, verificação de atualizações e backup
+no Drive precisam de internet; seus registros continuam locais.
+
+Para executar pelo código-fonte, consulte o [guia de desenvolvimento](development.md#executar-pelo-código-fonte).
 
 ## Funcionalidades
 
@@ -25,6 +58,46 @@ falhar, a apresentação volta ao último alvo salvo e permite tentar novamente;
 após uma gravação bem-sucedida. Salvar em um editor atualiza o outro na próxima renderização.
 Movimentações manuais, importações da B3, regularização de custos, troca de carteira e
 restauração descartam os estados derivados dos editores.
+
+## Lançamentos manuais e edição do histórico
+
+Nos lançamentos manuais de compra e venda, escolher o ativo e a data busca o fechamento
+diário do Yahoo Finance em segundo plano, sem bloquear a página. O preço continua editável;
+uma resposta da consulta não substitui o valor digitado. Sem cotação, informe o preço
+manualmente. O valor de hoje pode ser provisório e o histórico pode refletir ajustes por
+desdobramentos feitos pelo Yahoo: confirme sempre o preço da sua negociação.
+
+Em **Ativos → Operações → Histórico de movimentações**, clique no **✏️** junto a uma célula
+para corrigir ativo, data, tipo, quantidade ou valores na própria linha. Use **Salvar** ou
+**Cancelar** antes de mudar de página ou filtros. Compras, vendas,
+desdobros/bonificações, grupamentos e proventos de origem manual comprovada podem ser
+editados enquanto não estiverem vinculados a importações ou conciliações. Registros antigos
+sem origem comprovável continuam protegidos. A edição atualiza posições, preço médio e
+indicadores; se outra aba alterar a carteira, cancele a edição e selecione novamente o registro.
+Os ajustes específicos de data de pagamento e de custos pendentes da B3 continuam disponíveis.
+
+Ao lançar um provento manual, escolha **Somente valor total** ou **Quantidade e valor unitário**.
+A segunda opção registra a quantidade remunerada como informada e calcula o total.
+O cadastro sugere a quantidade de ações que você possui hoje no ativo selecionado, mesmo
+que a data de pagamento seja passada ou futura. Esse campo continua editável: confirme ou
+ajuste a quantidade efetivamente remunerada. Ao trocar de ativo, a sugestão é atualizada.
+Na tabela, quantidade e unitário também podem ser preenchidos ou corrigidos; **Ajustar total** permite
+registrar o recebimento efetivo. A quantidade manual aceita somente ações inteiras e positivas;
+o valor unitário conserva até dez casas decimais. Quantidades fracionárias importadas e
+estimativas existentes são preservadas. Sem quantidade informada, o histórico mantém a
+estimativa quando possível, sem salvá-la como quantidade informada.
+
+Para JCP, escolha **Valor bruto** (com **IRRF (%)** inicialmente em 17,5%, editável)
+ou **Valor líquido**, sem novo desconto. A opção também está disponível ao classificar
+um evento do Yahoo como JCP. A prévia calcula o imposto por parcela; somente os valores
+líquidos são salvos e editados no histórico. Bruto e alíquota não são armazenados.
+
+## Indicadores da carteira
+
+O preço ajustado e o YoC consideram os proventos atribuídos às cotas ainda em carteira.
+Uma venda parcial reduz essa base na mesma proporção da quantidade vendida, preservando
+os indicadores por cota. Os extratos e totais de proventos recebidos mantêm os valores históricos.
+Os parâmetros de avaliação de Bazin podem ser editados preservando as configurações do planejamento.
 
 ## Dados e privacidade
 
@@ -200,6 +273,13 @@ movimentação** e **Meta anual deste ativo** ficam em blocos expansíveis e só
 quando abertos.
 A importação da B3 é iniciada pelo usuário: baixe a planilha oficial no Portal do Investidor da B3 e envie-a pela aplicação. Quando houver operações manuais do mesmo ticker, tipo e data cuja quantidade total e média ponderada correspondam à linha consolidada da B3, a aplicação pede confirmação se a data B3 estiver dois a seis dias corridos depois, ou na mesma data quando a planilha explicitar o negócio. A instituição B3 aparece como referência para a decisão. Cada sugestão começa sem seleção: escolha o lançamento existente ou **Importar como nova operação** em todas as linhas antes de confirmar. O botão permanece desabilitado enquanto houver escolhas pendentes ou um lançamento manual repetido entre linhas. Os lançamentos, datas e taxas individuais são preservados na conciliação; a data da planilha fica no registro de origem da importação. Ao escolher importar como nova, a linha B3 entra como operação separada com a data informada pela B3. Bancos locais e planilhas pessoais são ignorados pelo Git; não faça commit desses arquivos.
 
+Na importação B3, pagamentos legados com o mesmo ativo, data, tipo e total são reconhecidos
+sem nova confirmação quando não há ambiguidade nem conflito nos dados conhecidos. Se várias linhas
+do extrato disputam o mesmo pagamento legado, a importação pede uma escolha explícita antes de gravar.
+Possíveis erros de cadastro exigem confirmação: as sugestões ficam limitadas a até 7 dias corridos antes
+ou depois da data B3 e diferença de até 5% do total informado pela B3, com tolerância mínima
+de R$ 0,02. A regra de conciliação de compras e vendas permanece independente desses limites.
+
 Durante a revisão, alterar uma escolha atualiza apenas o bloco de importação e reutiliza a
 planilha e as sugestões já preparadas. Se o arquivo ou a carteira mudar, as sugestões são
 renovadas e as escolhas anteriores são limpas. Todos os vínculos são revalidados ao confirmar.
@@ -274,8 +354,9 @@ Ao abrir a carteira, o aplicativo verifica novos proventos em segundo plano, sem
 navegação, e mostra um aviso com os ativos
 encontrados acima da navegação. Abra **Detectar proventos e informar pagamentos** para revisar.
 A verificação é reutilizada durante a sessão e repetida ao mudar o dia ou a carteira, ou após
-uma alteração nos registros. Para consultar novamente, clique em **Buscar proventos no Yahoo
-Finance**. Falhas do Yahoo são informadas apenas para ativos com posição atual positiva e não
+uma alteração nos registros. Não há botão de busca manual. Ao confirmar ou ignorar um evento,
+a revisão segue pelos proventos já encontrados, sem repetir a consulta ao Yahoo Finance.
+Falhas do Yahoo são informadas apenas para ativos com posição atual positiva e não
 impedem usar a carteira offline. A consulta apresenta apenas
 sugestões: a data do Yahoo é a **data-ex**, e não a data-com ou a data de pagamento. O Yahoo
 também não distingue JCP de dividendos nem informa as parcelas ou os impostos de cada crédito.
@@ -285,14 +366,13 @@ de uma decisão. O filtro considera o mesmo ativo, pagamento igual ou posterior 
 valor por ação compatível, inclusive parcelas, valores líquidos e arredondamento. Como esses
 indícios não comprovam a identidade do evento, o filtro pode ocultar eventos distintos; os
 pagamentos existentes são preservados. Eventos sem correspondência continuam disponíveis para
-confirmação ou para ignorar. A aba de detecção aparece somente quando há eventos pendentes. O botão
-**Buscar proventos no Yahoo Finance** permanece disponível após uma busca vazia ou uma falha,
-permitindo consultar novamente eventos publicados durante o dia.
+confirmação ou para ignorar. A aba de detecção aparece somente quando há eventos pendentes.
 
 Confirme o tipo, a quantidade remunerada, o valor por ação de cada parcela e suas datas de
 pagamento. A quantidade histórica é uma sugestão; confira seus comprovantes, inclusive quando
-houver desdobramentos ou transferência de custódia. Você pode corrigir o valor por ação para
-representar o crédito líquido. Use **Revisar parcelas**, confira os totais arredondados em
+houver desdobramentos ou transferência de custódia. Para JCP, escolha valor bruto com IRRF
+ou informe diretamente o líquido, conforme descrito em [lançamentos manuais](#lançamentos-manuais-e-edição-do-histórico).
+Use **Revisar parcelas**, confira os totais arredondados em
 centavos e escolha **Confirmar e salvar pagamentos**. Se o pagamento já estiver cadastrado,
 associe-o para evitar duplicidade; seus valores existentes serão preservados. Também é possível
 ignorar um evento. As decisões são preservadas na carteira, inclusive depois de fechar o app.
@@ -314,8 +394,8 @@ só pode ser associada a uma linha da mesma importação. Alterações da cartei
 exigem conferir novamente. Mudanças posteriores do Yahoo não sobrescrevem pagamentos confirmados;
 falhas de consulta são informadas e não impedem o uso offline da carteira.
 
-Este fluxo reutiliza as tabelas existentes, sem nova migração. A data-ex e o valor original
-ficam no registro de origem; `dividends.date` guarda exclusivamente a data de pagamento
+Este fluxo reutiliza as tabelas existentes, sem nova migração. A data-ex e uma impressão digital
+do valor original ficam no registro de origem; `dividends.date` guarda exclusivamente a data de pagamento
 confirmada pelo usuário ou informada pela B3. Os eventos do Yahoo não alimentam diretamente
 os totais financeiros da carteira.
 

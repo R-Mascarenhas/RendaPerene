@@ -42,6 +42,14 @@ class PortfolioHistory:
 
 
 @dataclass(frozen=True)
+class DividendGrowth:
+    by_ticker: pd.DataFrame
+    current_total: float
+    previous_total: float
+    growth_pct: float | None
+
+
+@dataclass(frozen=True)
 class PortfolioPlanning:
     positions: pd.DataFrame
     total_invested: float

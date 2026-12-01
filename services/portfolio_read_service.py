@@ -6,7 +6,13 @@ import pandas as pd
 
 from core.daos.portfolio_dao import PortfolioDAO
 from core.dividends import payment_event_label
-from core.portfolio_read import AssetRead, PortfolioHistory, PortfolioOverview, PortfolioPlanning
+from core.portfolio_read import (
+    AssetRead,
+    DividendGrowth,
+    PortfolioHistory,
+    PortfolioOverview,
+    PortfolioPlanning,
+)
 from core.ports import (
     MarketAnalysisPort,
     MarketDataPort,
@@ -133,6 +139,42 @@ class PortfolioReadService:
             received = payments.loc[payments["date"] <= today.isoformat()]
             totals = received.groupby(received["date"].str[:4].astype(int))["total_value"].sum()
         return totals.reindex(years, fill_value=0.0).rename("received_dividends").reset_index()
+
+    @hybridmethod
+    def read_dividend_growth(self, *, today_date=None) -> DividendGrowth:
+        """Compare 12 whole months through this month, including its scheduled payments."""
+        month = pd.Timestamp(today_date or datetime.date.today()).to_period("M")
+        end = (month + 1).start_time
+        boundary = (month - 11).start_time
+        start = (month - 23).start_time
+        payments = self._repository.load_ledger().dividends
+        columns = ["ticker", "current_total", "previous_total", "participation_pct", "growth_pct"]
+        if payments.empty:
+            return DividendGrowth(pd.DataFrame(columns=columns), 0.0, 0.0, None)
+
+        dates = pd.to_datetime(payments["date"])
+        current = payments.loc[(dates >= boundary) & (dates < end)]
+        previous = payments.loc[(dates >= start) & (dates < boundary)]
+        totals = pd.concat(
+            [
+                current.groupby("ticker")["total_value"].sum().rename("current_total"),
+                previous.groupby("ticker")["total_value"].sum().rename("previous_total"),
+            ],
+            axis=1,
+        ).fillna(0.0)
+        totals = totals.loc[(totals["current_total"] > 0) | (totals["previous_total"] > 0)]
+        current_total = float(totals["current_total"].sum())
+        previous_total = float(totals["previous_total"].sum())
+        totals["participation_pct"] = (
+            totals["current_total"] / current_total * 100 if current_total > 0 else 0.0
+        )
+        base = totals["previous_total"].where(totals["previous_total"] > 0)
+        totals["growth_pct"] = (totals["current_total"] / base - 1) * 100
+        totals = totals.reset_index().sort_values(
+            ["participation_pct", "ticker"], ignore_index=True
+        )
+        growth_pct = (current_total / previous_total - 1) * 100 if previous_total > 0 else None
+        return DividendGrowth(totals[columns], current_total, previous_total, growth_pct)
 
     @hybridmethod
     def read_planning(

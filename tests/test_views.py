@@ -26,6 +26,76 @@ class _FakeAssetTab:
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
+def test_dividend_growth_chart_shows_participation_growth_and_brl_details(monkeypatch, theme):
+    from core.portfolio_read import DividendGrowth
+    from views.components.chart_theme import ChartThemeAdapter
+
+    rows = pd.DataFrame({
+        "ticker": ["ITSA4", "CXSE3", "WEGE3", "BBAS3"],
+        "current_total": [0, 50, 100, 150],
+        "participation_pct": [0, 100 / 6, 100 / 3, 50],
+        "growth_pct": [-100, -50, float("nan"), 50],
+    })
+    monkeypatch.setattr(PortfolioReadService, "read_dividend_growth", lambda: DividendGrowth(rows, 300, 200, 50))
+    monkeypatch.setattr(ChartThemeAdapter, "current_theme_type", lambda: theme)
+    figures, metrics, captions = [], [], []
+    monkeypatch.setattr(st, "plotly_chart", lambda figure, **_: figures.append(figure))
+    monkeypatch.setattr(st, "metric", lambda label, value: metrics.append((label, value)))
+    monkeypatch.setattr(st, "caption", captions.append)
+
+    DashboardCharts().render_dividend_growth_chart()
+
+    figure = figures[0]
+    bars = figure.data[0]
+    assert bars.orientation == "h"
+    assert list(bars.x) == pytest.approx([0, 100 / 6, 100 / 3, 50])
+    assert list(bars.y) == ["ITSA4", "CXSE3", "WEGE3", "BBAS3"]
+    assert figure.layout.yaxis.autorange == "reversed"
+    assert list(figure.layout.yaxis.categoryarray) == list(bars.y)
+    assert bars.customdata[3][0] == "50,00%"
+    assert "cresceram 50,00%" in bars.customdata[3][1]
+    assert "totalizando R$ 150,00" in bars.customdata[3][1]
+    assert "diminuíram 100,00%" in bars.customdata[0][1]
+    assert "diminuíram 50,00%" in bars.customdata[1][1]
+    assert "Sem base de comparação" in bars.customdata[2][1]
+    assert metrics[0][1] == "+50,00%"
+    assert all(len(detail) == 2 for detail in bars.customdata)
+    assert "por ação" not in captions[0]
+    assert "pagamentos futuros" in captions[0]
+    assert "mês atual" in captions[0]
+    zero_receipts = figure.data[1]
+    assert list(zero_receipts.y) == ["ITSA4"]
+    assert "diminuíram 100,00%" in zero_receipts.customdata[0][1]
+
+
+@pytest.mark.parametrize("scenario", ["empty", "new", "stopped", "unchanged"])
+def test_dividend_growth_chart_handles_missing_base_and_zero_receipts(monkeypatch, scenario):
+    from core.portfolio_read import DividendGrowth
+
+    current = 100 if scenario in ("new", "unchanged") else 0
+    previous = 100 if scenario in ("stopped", "unchanged") else 0
+    change = (current / previous - 1) * 100 if previous else None
+    rows = pd.DataFrame([] if scenario == "empty" else [{
+        "ticker": "BBAS3", "current_total": current,
+        "participation_pct": 100 if current else 0, "growth_pct": change,
+    }])
+    monkeypatch.setattr(PortfolioReadService, "read_dividend_growth", lambda: DividendGrowth(rows, current, previous, change))
+    figures, messages, values = [], [], []
+    monkeypatch.setattr(st, "plotly_chart", lambda figure, **_: figures.append(figure))
+    monkeypatch.setattr(st, "info", messages.append)
+    monkeypatch.setattr(st, "metric", lambda label, value: values.append(value))
+    DashboardCharts().render_dividend_growth_chart()
+    if scenario == "empty":
+        assert not figures
+        assert "Nenhum recebimento" in messages[0]
+    else:
+        assert values == [{"new": "Sem base de comparação", "stopped": "-100,00%", "unchanged": "+0,00%"}[scenario]]
+        assert list(figures[0].data[0].x) == [100 if current else 0]
+        if scenario == "unchanged":
+            assert "não variaram (0,00%)" in figures[0].data[0].customdata[0][1]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
 def test_annual_dividend_chart_overlays_full_plan_behind_narrower_receipts(monkeypatch, theme):
     from views.components.chart_theme import ChartThemeAdapter
 
@@ -1091,6 +1161,20 @@ def test_planning_view_synchronizes_refreshed_automatic_initial_equity(monkeypat
 
     assert st.session_state[SESSION_INITIAL_EQUITY] == 2000.0
     assert saved == [True]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("title", [None, "", "Evolução por ativo"])
+def test_chart_theme_serializes_explicit_title_and_preserves_existing_text(monkeypatch, theme, title):
+    from plotly.graph_objects import Figure
+    from views.components.chart_theme import ChartThemeAdapter
+
+    monkeypatch.setattr(ChartThemeAdapter, "current_theme_type", lambda: theme)
+    figure = Figure()
+    if title is not None:
+        figure.update_layout(title_text=title)
+    rendered = ChartThemeAdapter.apply_theme(figure).to_plotly_json()
+    assert rendered["layout"]["title"].get("text") == (title or "")
 
 
 def test_chart_theme_adapter_applies_light_defaults(monkeypatch):

@@ -40,12 +40,16 @@ class DashboardCharts:
             else:
                 st.caption("Os gráficos de composição do patrimônio aguardam cotações completas.")
             self._render_evolution_chart()
-        self.render_annual_dividends_chart()
+        st.markdown("---")
+        annual_column, growth_column = st.columns(2)
+        with annual_column:
+            self.render_annual_dividends_chart()
+        with growth_column:
+            self.render_dividend_growth_chart()
         if not df_positions.empty:
             self._render_monthly_contributions_chart()
 
     def render_annual_dividends_chart(self):
-        st.markdown("---")
         st.subheader("Proventos por ano — recebido x planejado")
         receipts = PortfolioReadService.read_annual_dividends()
         annual = SimulationService.prepare_annual_dividend_comparison(receipts)
@@ -109,7 +113,92 @@ class DashboardCharts:
             rangemode="tozero",
         )
         fig = ChartThemeAdapter.apply_theme(fig)
-        fig.update_layout(hovermode="closest")
+        fig.update_layout(
+            hovermode="closest",
+            legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "left", "x": 0},
+        )
+        st.plotly_chart(fig, width="stretch")
+
+    def render_dividend_growth_chart(self):
+        st.subheader("Crescimento da renda em proventos — últimos 12 meses")
+        growth = PortfolioReadService.read_dividend_growth()
+        if growth.by_ticker.empty:
+            st.info(
+                "Nenhum recebimento disponível nos últimos 24 meses para comparar os proventos."
+            )
+            return
+
+        value = (
+            f"{growth.growth_pct:+.2f}%".replace(".", ",")
+            if growth.growth_pct is not None
+            else "Sem base de comparação"
+        )
+        st.metric("Crescimento da renda em relação aos 12 meses anteriores", value)
+        st.caption(
+            "Participação de cada ticker nos proventos do mês atual e dos 11 anteriores, "
+            "comparados aos 12 meses anteriores a esse período. Inclui pagamentos futuros "
+            "já cadastrados dentro do mês atual, dividendos, JCP e rendimentos, "
+            "mesmo de ativos já vendidos. A renda inclui o efeito das compras e vendas."
+        )
+        if growth.current_total == 0:
+            st.caption("Nenhum provento no período atual; as participações são zero.")
+
+        rows = growth.by_ticker
+        details = []
+        for row in rows.to_dict("records"):
+            change = row["growth_pct"]
+            if pd.isna(change):
+                description = "Sem base de comparação nos 12 meses anteriores"
+            elif change == 0:
+                description = "Os proventos não variaram (0,00%) nos últimos 12 meses"
+            else:
+                direction = "cresceram" if change > 0 else "diminuíram"
+                percentage = f"{abs(change):.2f}%".replace(".", ",")
+                description = f"Os proventos {direction} {percentage} nos últimos 12 meses"
+            details.append(
+                [
+                    f"{row['participation_pct']:.2f}%".replace(".", ","),
+                    f"{description}, "
+                    f"totalizando {Formatter.format_currency(row['current_total'])}.",
+                ]
+            )
+        fig = go.Figure(
+            go.Bar(
+                x=rows["participation_pct"],
+                y=rows["ticker"],
+                orientation="h",
+                marker_color=ChartThemeAdapter.GREEN,
+                text=[detail[0] for detail in details],
+                textposition="auto",
+                customdata=details,
+                hovertemplate=("<br>%{customdata[1]}<extra></extra>"),
+            )
+        )
+        # Zero-length bars need a visible hover target for discontinued receipts.
+        zero_indices = [index for index, value in enumerate(rows["current_total"]) if value == 0]
+        if zero_indices:
+            fig.add_trace(
+                go.Scatter(
+                    x=[0] * len(zero_indices),
+                    y=rows.iloc[zero_indices]["ticker"],
+                    mode="markers",
+                    marker={"color": ChartThemeAdapter.GREEN, "size": 9},
+                    cliponaxis=False,
+                    showlegend=False,
+                    customdata=[details[index] for index in zero_indices],
+                    hovertemplate=fig.data[0].hovertemplate,
+                )
+            )
+        fig.update_layout(showlegend=False)
+        fig.update_xaxes(title_text="Participação nos proventos (%)", rangemode="tozero")
+        fig.update_yaxes(
+            title_text="",
+            categoryorder="array",
+            categoryarray=rows["ticker"].tolist(),
+            autorange="reversed",
+        )
+        fig = ChartThemeAdapter.apply_theme(fig)
+        fig.update_layout(height=max(400, len(rows) * 32 + 120), hovermode="closest")
         st.plotly_chart(fig, width="stretch")
 
     def _render_top_charts(self, portfolio):

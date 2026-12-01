@@ -79,9 +79,10 @@ def test_dashboard_shows_activity_without_current_positions(monkeypatch):
     monkeypatch.setattr(AnnualPlanningWidget, "render", lambda *args: None)
     monkeypatch.setattr(AccumulationGoalProgressWidget, "render", lambda *args: None)
     monkeypatch.setattr(DashboardCharts, "render_annual_dividends_chart", lambda *args: rendered.append("annual_dividends"))
+    monkeypatch.setattr(DashboardCharts, "render_dividend_growth_chart", lambda *args: rendered.append("dividend_growth"))
     monkeypatch.setattr(PortfolioActivityWidget, "render", lambda *args, **kwargs: rendered.append(True))
     DashboardView().render()
-    assert rendered == ["annual_dividends", True]
+    assert rendered == ["annual_dividends", "dividend_growth", True]
 
 
 def test_recent_history_button_opens_operations_and_all_events():

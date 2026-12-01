@@ -917,6 +917,26 @@ Não há migração, novo protocolo ou alteração de cache/sessão. Domínio, H
 comprovação de propriedade OAuth estão em [Configuração do site](docs/github-pages-setup.md).
 A política distingue a ausência de telemetria do aplicativo dos registros de hospedagem.
 
+## Crescimento da renda em proventos no Dashboard
+
+`PortfolioReadService.read_dividend_growth()` agrega o ledger local por ticker em duas janelas
+consecutivas de meses inteiros: o mês atual e os 11 anteriores, comparados aos 12 meses anteriores
+a esse período. Em dezembro, por exemplo, compara janeiro a dezembro com o ano anterior inteiro.
+Inclui dividendos, JCP e rendimentos de ativos vendidos e pagamentos futuros já cadastrados
+dentro do mês atual; exclui meses seguintes. Essa inclusão de futuros é exclusiva deste gráfico:
+os demais totais recebidos, inclusive o histórico anual, continuam limitados à data de referência.
+O resultado contém os totais, a participação no período atual e o crescimento individual e total.
+Base anterior zero produz crescimento indisponível; recebimentos apenas no período anterior
+produzem queda de 100% e participação zero. Sem recebimentos nas duas janelas, o resultado é vazio.
+
+`DashboardCharts` exibe barras horizontais ao lado do histórico anual, com participação crescente
+de cima para baixo, crescimento total abaixo do título e valores em reais no hover. Os cálculos
+da renda não dependem de posições, cotações ou planejamento e incluem o efeito de compras e vendas.
+
+O gráfico consulta apenas os recebimentos do ledger local, sem buscar histórico de mercado
+para calcular crescimento ou participação. Não há novo cache, integração ou migração;
+a classificação das datas é refeita em cada leitura.
+
 ## Validação
 
 O Pytest usa o `pytest.ini` para disponibilizar a raiz do repositório durante as importações. A fixture compartilhada de testes redireciona a persistência para um banco isolado e configura os adaptadores de teste.

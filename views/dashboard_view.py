@@ -49,7 +49,7 @@ class DashboardView:
 
         if df_positions.empty:
             st.info(MSG_PORTFOLIO_EMPTY)
-        else:
+        if portfolio.summary:
             # 3. Render the 5 core KPI metrics (Patrimony, Capital, YoY, YoC, Dividends)
             with measure_navigation("dashboard", "patrimony_summary"):
                 PatrimonySummaryWidget().render(portfolio)

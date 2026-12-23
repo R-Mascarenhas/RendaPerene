@@ -84,6 +84,46 @@ def test_dashboard_shows_activity_without_current_positions(monkeypatch):
     assert rendered == ["annual_dividends", "dividend_growth", True]
 
 
+def test_dashboard_displays_receipts_after_all_positions_are_sold():
+    from streamlit.testing.v1 import AppTest
+
+    AssetService.add_transaction("BBAS3", "2026-01-01", "BUY", 10, 20)
+    AssetService.add_dividend("BBAS3", "2026-02-01", "DIVIDEND", 80)
+    AssetService.add_transaction("BBAS3", "2026-03-01", "SELL", 10, 25)
+    app = AppTest.from_string('''
+import datetime
+from contextlib import ExitStack
+from unittest.mock import patch
+from services.portfolio_read_service import PortfolioReadService
+from views.dashboard_view import DashboardView
+read_portfolio = PortfolioReadService.read_portfolio
+with ExitStack() as stack:
+    stack.enter_context(patch.object(
+        PortfolioReadService, "read_portfolio",
+        side_effect=lambda **kwargs: read_portfolio(
+            today_date=datetime.date(2026, 12, 1), **kwargs
+        ),
+    ))
+    for target in (
+        "views.components.annual_planning.AnnualPlanningWidget.render",
+        "views.components.accumulation_goals.AccumulationGoalProgressWidget.render",
+        "views.components.charts.DashboardCharts.render",
+        "views.components.portfolio_activity.PortfolioActivityWidget.render",
+    ):
+        stack.enter_context(patch(target))
+    stack.enter_context(patch(
+        "services.planning_service.SimulationService.get_current_simulation", return_value=None
+    ))
+    DashboardView().render()
+''').run(timeout=30)
+
+    assert not app.exception
+    metrics = {metric.label: metric.value for metric in app.metric}
+    from core.strings import LABEL_DIVIDENDS_TOTAL, LABEL_DIVIDENDS_L12M, LABEL_DIVIDENDS_YTD
+    for label in (LABEL_DIVIDENDS_TOTAL, LABEL_DIVIDENDS_L12M, LABEL_DIVIDENDS_YTD):
+        assert metrics[label] == "R$ 80,00"
+
+
 def test_recent_history_button_opens_operations_and_all_events(movement_table):
     from streamlit.testing.v1 import AppTest
 

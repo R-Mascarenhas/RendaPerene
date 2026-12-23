@@ -78,10 +78,13 @@ class PortfolioReadService:
     def read_portfolio(
         self, *, today_date=None, start_date=None, target_yield=6.0
     ) -> PortfolioOverview:
+        today_date = today_date or datetime.date.today()
         projection = self._projection()
         positions = projection.calculate_positions(today_date, start_date)
         pending = self._pending_tickers(positions)
-        positions, summary = projection.get_portfolio_summary_metrics(positions)
+        positions, summary = projection.get_portfolio_summary_metrics(
+            positions, today_date=today_date, start_date=start_date
+        )
         holdings, ceilings = projection.get_detailed_holdings_dataframe(positions, target_yield)
         sectors = self._sectors(positions)
         return PortfolioOverview(positions, summary, holdings, ceilings, sectors, pending)

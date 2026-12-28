@@ -1,20 +1,11 @@
-## Novidades em 0.14.0
+## Novidades em 0.14.1
 
-- Edição de movimentações manuais no histórico de **Ativos → Operações**, com correção de
-  ativo, data, tipo, quantidade e valores na própria linha. Posições, preço médio e indicadores
-  são recalculados ao salvar. Registros vinculados a importações ou conciliações e registros
-  antigos sem origem comprovável continuam protegidos.
-- Lançamento de proventos pelo valor total ou por quantidade e valor unitário, preservando
-  até dez casas decimais no unitário. Para JCP, é possível informar o valor bruto com IRRF
-  editável ou o valor líquido, sem novo desconto; somente os valores líquidos são salvos.
-  A escolha também está disponível ao classificar um evento do Yahoo como JCP.
-- Gráfico de proventos por ano no Dashboard, comparando os valores recebidos até hoje com
-  a meta anual do planejamento atual, incluindo o percentual de atingimento.
-- Acompanhamento do crescimento da renda no Dashboard, com a participação de cada ativo
-  nos proventos do mês atual e dos 11 anteriores e comparação com os 12 meses anteriores
-  a esse período. Inclui pagamentos agendados para o restante do mês atual.
-- Correção da conciliação de proventos importados da B3, considerando data e valor para
-  evitar associações indevidas entre recebimentos.
+- Correção dos totais de proventos no Dashboard: os valores recebidos continuam sendo
+  contabilizados após vendas parciais ou totais dos ativos, inclusive quando não há
+  posições em aberto na carteira.
+- Os indicadores de proventos totais, dos últimos 12 meses e do ano consideram o histórico
+  de recebimentos até a data de referência, respeitam o período selecionado e excluem
+  pagamentos futuros.
 
 ## Sistemas suportados
 
@@ -23,12 +14,12 @@
 
 ## Instalação
 
-- Windows: baixe e execute `RendaPerene-v0.14.0-windows-x64-setup.exe`. O instalador sugere
+- Windows: baixe e execute `RendaPerene-v0.14.1-windows-x64-setup.exe`. O instalador sugere
   `%LOCALAPPDATA%\Programs\RendaPerene`, permite escolher outra pasta e oferece atalhos.
   Feche o aplicativo antes de atualizar e execute o novo instalador; ele reutiliza a pasta
   anterior e mantém os mesmos atalhos.
 - Ubuntu: baixe o `.deb` e instale pelo gerenciador de aplicativos ou com
-  `sudo apt install ./RendaPerene-v0.14.0-ubuntu-x64.deb`. Abra **RendaPerene** pelo menu ou
+  `sudo apt install ./RendaPerene-v0.14.1-ubuntu-x64.deb`. Abra **RendaPerene** pelo menu ou
   execute `rendaperene`, sem `sudo`. Para atualizar, feche o aplicativo e instale o novo pacote.
 
 Os arquivos `.sha256` permitem verificar a integridade do download.

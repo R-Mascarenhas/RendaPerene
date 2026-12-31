@@ -762,6 +762,11 @@ class AssetService:
         return self._portfolio_repo.resolve_pending_cost(transaction_id, price, fees)
 
     @hybridmethod
+    def ignore_pending_cost(self, transaction_id: int, expected_revision: int) -> bool:
+        """Ignore a pending B3 entry without allowing reimport to restore it."""
+        return self._portfolio_repo.ignore_pending_cost(transaction_id, expected_revision)
+
+    @hybridmethod
     def get_owned_tickers(self) -> list[str]:
         """Returns tickers with a positive current position."""
         df_positions = self._reads.read_planning().positions

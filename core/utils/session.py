@@ -121,6 +121,7 @@ class SessionManager:
             "b3_import_success_msg",
             "b3_import_preview",
             "b3_import_preview_serial",
+            "pending_cost_ignore_request",
             "movement_edit_success",
             SESSION_BIRTH_DATE,
             SESSION_RETIREMENT_AGE,

@@ -58,6 +58,10 @@ class B3ExcelParserAdapter:
                 progress_callback(idx + 1, total_rows)
             try:
                 movement = str(row.get("Tipo de Movimentação", row.get("Movimentação", ""))).strip()
+                normalized = self._canonical_text(movement)
+                if "direito" in normalized and "subscricao" in normalized:
+                    # Subscription entitlements do not represent acquired shares.
+                    continue
                 raw_entry_exit = row.get("Entrada/Saída", "")
                 entry_exit = "" if pd.isna(raw_entry_exit) else str(raw_entry_exit).strip().lower()
                 date_column = next(
@@ -98,12 +102,6 @@ class B3ExcelParserAdapter:
 
                 raw_value = row.get("Valor", row.get("Valor da Operação", 0.0))
                 total_value = self._number(raw_value)
-                normalized = (
-                    unicodedata.normalize("NFKD", movement)
-                    .encode("ascii", "ignore")
-                    .decode()
-                    .lower()
-                )
                 is_credit = entry_exit in ("credito", "crédito")
                 is_custody = "transfer" in normalized and "liquidacao" not in normalized
                 is_zero_cost_deposit = "deposito" in normalized

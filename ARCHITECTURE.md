@@ -579,6 +579,9 @@ O importador da B3 recebe a planilha selecionada pelo usuário, normaliza suas c
 - Desdobramentos e bonificações da B3 são armazenados como transações `BUY` com custo zero.
 - Grupamentos são armazenados como transações `GROUP`, que substituem a quantidade atual pela quantidade informada.
 - Resgates são armazenados como transações `SELL`.
+- Movimentos de direitos de subscrição, inclusive direitos não exercidos, são ignorados:
+  não representam aquisição das ações e não geram posição nem custo pendente.
+  A subscrição efetiva continua sendo importada como compra.
 - Movimentos de dividendos, JCP e rendimentos cuja descrição indica transferência, como
   `Juros Sobre Capital Próprio - Transferido`, são descartados pelo parser antes da classificação
   financeira. Representam transferência do direito ao provento, sem recebimento ou alteração da
@@ -587,6 +590,14 @@ O importador da B3 recebe a planilha selecionada pelo usuário, normaliza suas c
 - O parser distingue custódia, negociação e evento corporativo. Pares de `Transferência` com o mesmo ticker, data e quantidade, nas direções débito e crédito, representam troca de corretora e são marcados para serem ignorados. `Depósito` é uma aquisição recebida e é registrado como compra conhecida a custo zero. `Transferência - Liquidação` segue a direção de crédito ou débito como negociação; uma liquidação de crédito sem valor financeiro gera aquisição com custo pendente.
 - Para entradas de custódia sem par, a política de `core/b3_reconciliation.py` avalia cronologicamente a quantidade com custo conhecido de dias anteriores; vendas reduzem essa cobertura proporcionalmente e grupamentos a ajustam. Custódia de saída é ignorada. Entradas com cobertura suficiente são ignoradas; as demais geram posição com custo pendente. O DAO consulta o histórico e aplica a política sob o mesmo bloqueio de escrita SQLite que registra a decisão.
 - `PortfolioDAO` grava origem e efeito na posição atomicamente (`BEGIN IMMEDIATE`). A identidade de origem é independente do custo corrigido. A regularização valida valores finitos, positivos e taxas não negativas, atualiza apenas operações pendentes e preserva a origem; os cálculos são refeitos no próximo carregamento.
+- Em **Custos pendentes da B3**, o botão vermelho **Ignorar** abre uma confirmação antes
+  de desconsiderar a entrada. `AssetService.ignore_pending_cost()` delega ao DAO a remoção
+  do efeito no ledger e a atualização da origem para `IGNORED`, com `transaction_id=NULL`,
+  na mesma transação SQLite. A origem permanece para impedir a reimportação da mesma linha.
+  A ação só aceita entradas B3 ainda pendentes, sem conciliação manual. A revisão da carteira
+  é revalidada sob bloqueio; o popup também verifica a identidade da carteira ativa.
+  Quantidades, histórico e indicadores são recalculados após a confirmação, com invalidação
+  dos editores de metas. Não há alteração de schema nem migração.
 - Operações manuais não são conciliadas automaticamente por igualdade exata. A importação sugere grupos de compras/vendas do mesmo ticker, tipo e data, cuja quantidade total e média ponderada arredondada a três casas correspondem à linha B3. O usuário escolhe se cada linha B3 corresponde ao grupo ou deve ser importada separadamente. Cada operação manual só pode integrar uma conciliação; a confirmação preserva datas, taxas e preços individuais e guarda a data B3 no registro de origem, sem adicionar evento financeiro duplicado. Dados financeiros pessoais continuam apenas no SQLite local e na sessão atual.
 - A migração adiciona o status sem alterar custos antigos. Uma reimportação associa automaticamente apenas registros que já possuem origem B3 ou correções específicas reconhecidas pela assinatura completa do parser anterior; operações legadas sem proveniência permanecem separadas para não reclassificar silenciosamente uma compra manual. Quando a planilha não informa o custo de uma correção reconhecida, a operação existente é preservada e marcada como pendente. A regra atual de importação não atribui preços por ticker ou data. Decisões persistidas não são reclassificadas por importações posteriores de históricos mais antigos.
 - Posições com custo pendente mantêm quantidade, valor de mercado e o capital investido de custo conhecido até então; preço médio e indicadores de rentabilidade dependentes do custo ficam indisponíveis. As telas exibem o capital conhecido junto de um aviso explícito de custos pendentes. A regularização fica em Ativos → Operações e invalida o cache da interface.

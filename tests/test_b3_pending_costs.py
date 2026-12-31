@@ -26,6 +26,36 @@ def movement(
     }
 
 
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "Direito de Subscrição",
+        "Direitos de Subscrição - Não Exercido",
+        "Cessão de Direitos",
+        "Cessão de Direitos - Solicitada",
+    ],
+)
+@pytest.mark.parametrize("direction", ["Crédito", "Débito"])
+def test_subscription_right_events_do_not_create_positions_or_pending_costs(kind, direction):
+    rights = movement(kind=kind, quantity=10, direction=direction)
+    rights["Produto"] = "TEST1 - EMPRESA TESTE"
+    subscription = movement(kind="Subscrição", quantity=10, price=20, value=200)
+
+    assert AssetService.process_b3_import(pd.DataFrame([rights, subscription])) == (1, 0)
+    assert AssetService.get_pending_costs().empty
+    positions = PortfolioReadService.read_planning().positions
+    assert positions["ticker"].tolist() == ["BBAS3"]
+    assert positions.iloc[0]["quantity"] == 10
+    assert positions.iloc[0]["average_price"] == 20
+
+
+def test_exercised_subscription_without_value_keeps_pending_acquisition():
+    subscription = movement(kind="Subscrição", quantity=10)
+
+    assert AssetService.process_b3_import(pd.DataFrame([subscription])) == (1, 0)
+    assert AssetService.get_pending_costs()["ticker"].tolist() == ["BBAS3"]
+
+
 @pytest.mark.parametrize("missing", [None, float("nan"), "-", "", 0])
 def test_acquisition_without_value_remains_visible_and_pending(missing):
     assert AssetService.process_b3_import(pd.DataFrame([movement(value=missing, price=20)])) == (
@@ -47,6 +77,61 @@ def test_pending_tickers_lists_pending_assets_and_is_empty_after_regularization(
     pending_id = int(AssetService.get_pending_costs().iloc[0]["id"])
     assert AssetService.regularize_cost(pending_id, 20)
     assert AssetService.get_pending_tickers() == ""
+
+
+def test_ignore_pending_entry_removes_only_its_effect_and_preserves_reimport_decision():
+    AssetService.add_transaction("BBAS3", "2024-01-01", "BUY", 20, 15)
+    statement = pd.DataFrame([movement()])
+    AssetService.process_b3_import(statement)
+    pending_id = int(AssetService.get_pending_costs().iloc[0]["id"])
+    revision = AssetService.get_local_projection_revision()
+
+    assert AssetService.ignore_pending_cost(pending_id, revision)
+    assert AssetService.get_local_projection_revision() > revision
+    assert AssetService.get_pending_costs().empty
+    position = PortfolioReadService.read_planning().positions.iloc[0]
+    assert position["quantity"] == 20
+    assert position["average_price"] == 15
+    assert not position["cost_pending"]
+    assert AssetService.process_b3_import(statement) == (0, 0)
+    assert AssetService.get_pending_costs().empty
+    with closing(PortfolioDAO().get_personal_connection()) as conn:
+        assert conn.execute(
+            "SELECT status, transaction_id FROM b3_import_records"
+        ).fetchone() == ("IGNORED", None)
+
+
+def test_ignore_pending_entry_rejects_stale_confirmation_and_corrected_cost():
+    AssetService.process_b3_import(pd.DataFrame([movement()]))
+    pending_id = int(AssetService.get_pending_costs().iloc[0]["id"])
+    revision = AssetService.get_local_projection_revision()
+    assert AssetService.regularize_cost(pending_id, 20)
+
+    with pytest.raises(ValueError, match="A carteira mudou"):
+        AssetService.ignore_pending_cost(pending_id, revision)
+    assert not AssetService.ignore_pending_cost(
+        pending_id, AssetService.get_local_projection_revision()
+    )
+    assert PortfolioReadService.read_planning().positions.iloc[0]["average_price"] == 20
+
+
+def test_ignore_pending_entry_rolls_back_origin_change_when_removal_fails():
+    AssetService.process_b3_import(pd.DataFrame([movement()]))
+    pending_id = int(AssetService.get_pending_costs().iloc[0]["id"])
+    with closing(PortfolioDAO().get_personal_connection()) as conn:
+        conn.execute(
+            "CREATE TRIGGER reject_removal BEFORE DELETE ON transactions "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+        conn.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated failure"):
+        AssetService.ignore_pending_cost(pending_id, AssetService.get_local_projection_revision())
+    assert AssetService.get_pending_costs()["id"].tolist() == [pending_id]
+    with closing(PortfolioDAO().get_personal_connection()) as conn:
+        assert conn.execute(
+            "SELECT status, transaction_id FROM b3_import_records"
+        ).fetchone() == ("IMPORTED", pending_id)
 
 
 def test_pending_tickers_ignores_fully_sold_pending_lots():

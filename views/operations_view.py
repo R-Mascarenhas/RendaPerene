@@ -13,10 +13,64 @@ from core.strings import (
 )
 from core.utils.formatter import Formatter
 from services.assets_service import AssetService
+from views.cached_market_data import market_data_portfolio_context
 from views.components.dividend_sync import DividendSyncWidget
 from views.components.goal_editor_state import invalidate_goal_editor_state
 from views.components.manual_entry import ManualEntryWidget
 from views.components.portfolio_activity import PortfolioActivityWidget
+
+_IGNORE_COST_STYLES = """
+<style>
+.st-key-pending_cost_ignore button, .st-key-pending_cost_ignore_confirm button {
+    background-color: #b91c1c;
+    border-color: #b91c1c;
+    color: #ffffff;
+}
+.st-key-pending_cost_ignore button:is(:hover, :focus-visible),
+.st-key-pending_cost_ignore_confirm button:is(:hover, :focus-visible) {
+    background-color: #991b1b;
+    border-color: #991b1b;
+    color: #ffffff;
+}
+</style>
+"""
+
+
+def _dismiss_ignore_pending_cost():
+    st.session_state.pop("pending_cost_ignore_request", None)
+
+
+@st.dialog("Ignorar entrada sem custo?", on_dismiss=_dismiss_ignore_pending_cost)
+def _confirm_ignore_pending_cost(transaction_id, label, expected_revision, portfolio_context):
+    st.write(label)
+    st.warning(
+        "Esta entrada será desconsiderada: sua quantidade será retirada dos cálculos da carteira "
+        "e ela deixará de aparecer nas pendências e no histórico de operações. "
+        "A decisão ficará salva e reimportar a mesma linha da B3 não a incluirá novamente."
+    )
+    st.html(_IGNORE_COST_STYLES)
+    cancel_column, confirm_column = st.columns(2)
+    with cancel_column:
+        if st.button("Cancelar", key="pending_cost_ignore_cancel"):
+            _dismiss_ignore_pending_cost()
+            st.rerun()
+    with confirm_column:
+        confirmed = st.button("Confirmar e ignorar", key="pending_cost_ignore_confirm")
+    if confirmed:
+        if market_data_portfolio_context() != portfolio_context:
+            st.error("A carteira ativa mudou. Feche esta janela e revise a entrada novamente.")
+            return
+        try:
+            if AssetService.ignore_pending_cost(transaction_id, expected_revision):
+                _dismiss_ignore_pending_cost()
+                invalidate_goal_editor_state()
+                st.rerun()
+            else:
+                st.warning(
+                    "Esta entrada não está mais pendente. Feche esta janela e atualize a página."
+                )
+        except ValueError as exc:
+            st.error(str(exc))
 
 
 class OperationsView:
@@ -43,8 +97,10 @@ class OperationsView:
         PortfolioActivityWidget().render_history()
 
     def _render_pending_costs(self):
+        revision = AssetService.get_local_projection_revision()
         pending = AssetService.get_pending_costs()
         if pending.empty:
+            _dismiss_ignore_pending_cost()
             return
         st.subheader("Custos pendentes da B3")
         st.warning(
@@ -75,7 +131,17 @@ class OperationsView:
             )
             fees = st.number_input("Taxas adicionais (R$)", min_value=0.0, value=0.0)
             st.caption("O valor total deve excluir as taxas adicionais informadas acima.")
-            submitted = st.form_submit_button("Regularizar custo")
+            with st.container(horizontal=True, gap="small"):
+                submitted = st.form_submit_button("Regularizar custo")
+                ignored = st.form_submit_button("Ignorar", key="pending_cost_ignore")
+        st.html(_IGNORE_COST_STYLES)
+        if ignored:
+            st.session_state.pending_cost_ignore_request = {
+                "transaction_id": selected,
+                "label": options[selected],
+                "expected_revision": revision,
+                "portfolio_context": market_data_portfolio_context(),
+            }
         if submitted:
             try:
                 if AssetService.regularize_cost(
@@ -87,6 +153,9 @@ class OperationsView:
                     st.warning("Esta operação já foi regularizada. Atualize a página.")
             except ValueError as exc:
                 st.error(str(exc))
+        request = st.session_state.get("pending_cost_ignore_request")
+        if request:
+            _confirm_ignore_pending_cost(**request)
 
     def _render_unified_manual_form(self):
         ManualEntryWidget().render()

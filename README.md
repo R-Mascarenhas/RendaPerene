@@ -12,6 +12,10 @@ Google Drive é opcional.
 
 - **Carteira:** posições, preço médio, indicadores de desempenho e histórico de movimentações.
 - **Operações:** lançamentos manuais, edição de registros e importação de planilhas da B3.
+  Movimentos de direitos de subscrição não geram posições ou custos pendentes;
+  subscrições efetivadas são importadas como compras.
+  Entradas sem custo podem ser regularizadas ou ignoradas pelo botão vermelho **Ignorar**,
+  com confirmação antes de desconsiderar a entrada na carteira.
 - **Proventos:** acompanhamento de dividendos, JCP e rendimentos, com sugestões do Yahoo Finance.
 - **Análise de ativos:** cotações, históricos, indicadores e avaliação pelo método de Bazin.
 - **Planejamento:** simulações de aposentadoria, projeções de aportes e metas por ativo.

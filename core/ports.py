@@ -177,6 +177,8 @@ class PortfolioPort(Protocol):
 
     def resolve_pending_cost(self, transaction_id: int, unit_price: float, fees: float) -> bool: ...
 
+    def ignore_pending_cost(self, transaction_id: int, expected_revision: int) -> bool: ...
+
     def find_transaction(
         self,
         date: str,

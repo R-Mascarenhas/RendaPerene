@@ -593,6 +593,41 @@ class PortfolioDAO(DividendSyncRepository, MovementEditingRepository):
         finally:
             conn.close()
 
+    def ignore_pending_cost(self, transaction_id: int, expected_revision: int) -> bool:
+        """Discard a pending B3 ledger effect while retaining its import identity."""
+        conn = self.get_personal_connection()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            revision = conn.execute("SELECT revision FROM portfolio_projection_state").fetchone()[0]
+            if revision != expected_revision:
+                raise ValueError(
+                    "A carteira mudou. Atualize a página e revise a entrada novamente."
+                )
+            pending = conn.execute(
+                """
+                SELECT t.id FROM transactions t
+                JOIN b3_import_records b ON b.transaction_id=t.id
+                WHERE t.id=? AND t.cost_status='PENDING' AND t.transaction_origin='B3'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM b3_manual_reconciliations m WHERE m.transaction_id=t.id
+                  )
+                """,
+                (transaction_id,),
+            ).fetchone()
+            if pending is None:
+                return False
+            conn.execute(
+                "UPDATE b3_import_records SET transaction_id=NULL, status='IGNORED' "
+                "WHERE transaction_id=?",
+                (transaction_id,),
+            )
+            conn.execute("DELETE FROM transactions WHERE id=?", (transaction_id,))
+            conn.execute("UPDATE portfolio_projection_state SET revision=revision+1 WHERE id=1")
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+
     def find_transaction(
         self,
         date: str,

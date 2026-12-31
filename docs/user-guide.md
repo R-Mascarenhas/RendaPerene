@@ -309,6 +309,12 @@ opcionais no campo separado. Consulte o comprovante da oferta, extrato financeir
 nota/comprovante de liquidação ou declaração de IR. A aplicação não infere custos por
 cotações históricas nem usa preços fixos por ativo.
 
+Se a entrada não deve compor a carteira, use o botão vermelho **Ignorar**, ao lado de
+**Regularizar custo**. Confira o popup e escolha **Confirmar e ignorar**. A entrada sai
+das pendências e do histórico de operações, e sua quantidade deixa de participar dos
+cálculos da carteira. A decisão fica salva para que a mesma linha não volte ao reimportar
+a planilha. **Cancelar** ou fechar o popup mantém a entrada sem alterações.
+
 O histórico de movimentações combina transações e proventos registrados na carteira ativa,
 da data mais recente para a mais antiga, inclusive quando não há mais posições.
 Em Operações, a consulta retorna páginas de até 25 registros. Os filtros por data inicial e final

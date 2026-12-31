@@ -1,11 +1,11 @@
-## Novidades em 0.14.1
+## Novidades em 0.14.2
 
-- Correção dos totais de proventos no Dashboard: os valores recebidos continuam sendo
-  contabilizados após vendas parciais ou totais dos ativos, inclusive quando não há
-  posições em aberto na carteira.
-- Os indicadores de proventos totais, dos últimos 12 meses e do ano consideram o histórico
-  de recebimentos até a data de referência, respeitam o período selecionado e excluem
-  pagamentos futuros.
+- Correção na importação da B3: eventos de direitos de subscrição são desconsiderados,
+  evitando posições e custos pendentes indevidos. Subscrições exercidas continuam sendo
+  tratadas como aquisições.
+- Nova opção **Ignorar** em **Custos pendentes da B3**, com confirmação. A entrada ignorada
+  deixa de compor os cálculos da carteira, as pendências e o histórico de operações.
+  A decisão fica salva, e reimportar a mesma linha da B3 não a inclui novamente.
 
 ## Sistemas suportados
 
@@ -14,12 +14,12 @@
 
 ## Instalação
 
-- Windows: baixe e execute `RendaPerene-v0.14.1-windows-x64-setup.exe`. O instalador sugere
+- Windows: baixe e execute `RendaPerene-v0.14.2-windows-x64-setup.exe`. O instalador sugere
   `%LOCALAPPDATA%\Programs\RendaPerene`, permite escolher outra pasta e oferece atalhos.
   Feche o aplicativo antes de atualizar e execute o novo instalador; ele reutiliza a pasta
   anterior e mantém os mesmos atalhos.
 - Ubuntu: baixe o `.deb` e instale pelo gerenciador de aplicativos ou com
-  `sudo apt install ./RendaPerene-v0.14.1-ubuntu-x64.deb`. Abra **RendaPerene** pelo menu ou
+  `sudo apt install ./RendaPerene-v0.14.2-ubuntu-x64.deb`. Abra **RendaPerene** pelo menu ou
   execute `rendaperene`, sem `sudo`. Para atualizar, feche o aplicativo e instale o novo pacote.
 
 Os arquivos `.sha256` permitem verificar a integridade do download.
